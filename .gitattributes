@@ -2,10 +2,8 @@
 * export-ignore
 ЭТО-НЕ-СТУДИЯ.txt -export-ignore -text
 
-# Программы ObjectCraft (.oc) — Паскаль; примеры хранятся байт в байт, как в комплекте
-*.oc linguist-language=Pascal -text
-*.ocf -text
-*.ocproj -text
+# Программы ObjectCraft (.oc) — Паскаль
+*.oc linguist-language=Pascal
 *.res binary
 # GitHub считает папку examples документацией и не видит её в «Языках» — видеть
 examples/** linguist-documentation=false
