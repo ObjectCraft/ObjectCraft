@@ -7,3 +7,5 @@
 *.ocf -text
 *.ocproj -text
 *.res binary
+# GitHub считает папку examples документацией и не видит её в «Языках» — видеть
+examples/** linguist-documentation=false
