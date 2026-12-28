@@ -1,5 +1,7 @@
 # Примеры
 
+*Code examples in ObjectCraft Pascal. All 64 examples ship with the studio.*
+
 Несколько программ из комплекта ObjectCraft, чтобы посмотреть, как выглядит код. Все 64 примера лежат в комплекте,
 в папке «Примеры»: [скачайте последнюю версию](https://objectcraft.github.io/ObjectCraft/), откройте файл `.ocproj`
 в студии и нажмите **F9**.

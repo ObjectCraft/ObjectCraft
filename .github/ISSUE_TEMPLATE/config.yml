@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: Обсуждения
+    url: https://github.com/ObjectCraft/ObjectCraft/discussions
+    about: Вопросы, идеи и свои программы на ObjectCraft
   - name: Вопрос или помощь
     url: https://t.me/ObjectCraft_Oc
     about: Группа ObjectCraft в Telegram — новости, ответы и техподдержка

@@ -4,6 +4,15 @@
 
 <p align="center">Windows 10 или 11, 64-bit · около 110 МБ · установка не нужна · бесплатно</p>
 
+<p align="center">
+<a href="https://github.com/ObjectCraft/ObjectCraft/releases/latest"><img alt="Последняя версия" src="https://img.shields.io/github/v/release/ObjectCraft/ObjectCraft?label=%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F&color=2358dc"></a>
+<img alt="Windows 10/11 x64" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4">
+<img alt="Язык Pascal" src="https://img.shields.io/badge/%D1%8F%D0%B7%D1%8B%D0%BA-Pascal-E3F171">
+<a href="https://t.me/ObjectCraft_Oc"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-ObjectCraft__Oc-26A5E4?logo=telegram&logoColor=white"></a>
+</p>
+
+<p align="center"><a href="#english">English below ↓</a></p>
+
 **Студия, компилятор и библиотеки для программ под Windows, всё в одной папке.** Распаковали, открыли, нажали F9 — программа собрана и запущена. Интернет для работы не нужен.
 
 ![Студия: форма, свойства и палитра компонентов](images/studio-form.png)
@@ -71,6 +80,9 @@ end.
 ## Помощь и новости
 
 Подписывайтесь на [группу ObjectCraft в Telegram](https://t.me/ObjectCraft_Oc): там новости, ответы на вопросы и техподдержка.
+Вопросы, идеи и свои программы можно обсудить и здесь, в [обсуждениях](https://github.com/ObjectCraft/ObjectCraft/discussions).
+
+⭐ Нравится ObjectCraft? Поставьте звезду этой странице вверху справа: так проект проще найти другим.
 
 ## Нашли ошибку?
 
@@ -81,3 +93,22 @@ end.
 ObjectCraft бесплатен для всех: дома, в учёбе и на работе. **Программы, которые вы сделали, — ваши: их можно раздавать и продавать.** Исходники библиотек и примеров лежат в комплекте, исходники студии и компилятора закрыты.
 
 Полный текст — [LICENSE.md](LICENSE.md). Чужой код внутри и его лицензии — [THIRD-PARTY.md](THIRD-PARTY.md).
+
+---
+
+## English
+
+**ObjectCraft** is a free, all-in-one Pascal IDE and native compiler for Windows x64. Unzip, open, press F9 — your program is built and running. No installation, no internet connection needed.
+
+- **Self-hosting compiler.** The compiler is written in its own language and builds itself. It produces Windows executables and DLLs directly — no external linker or toolchain.
+- **Object Pascal and more.** Classes, interfaces, generics, anonymous methods, records with operators, exceptions, RTTI, inline x64 assembler — plus extensions: string interpolation, `using` for automatic cleanup, `case` on strings, nullable types with `?.`, bit fields, SIMD vector types.
+- **Optimizing code generator.** Register allocation, constant folding, automatic inlining of small functions, unused code removed from the executable.
+- **Visual studio.** Code editor, form designer, object inspector, component palette, debugger and a component store with updates.
+- **Libraries with source code.** UI and charts, reports and PDF, SQLite, HTTP, WebSocket, MQTT, mail, FTP, SSH, cryptography, ZIP, audio, GPU shaders.
+- **Beyond Windows apps.** Console programs, DLLs, your own components and even UEFI programs that run before the operating system boots.
+
+The studio interface and documentation are in Russian. ObjectCraft is freeware for any use, including commercial; the programs you build are yours. Libraries and examples ship with source code; the studio and the compiler are closed-source.
+
+**[⬇ Download the latest version](https://objectcraft.github.io/ObjectCraft/)** · [Code examples](examples) · [Discussions](https://github.com/ObjectCraft/ObjectCraft/discussions) · [Telegram](https://t.me/ObjectCraft_Oc)
+
+⭐ If you like the project, please star it — it helps others find it.
