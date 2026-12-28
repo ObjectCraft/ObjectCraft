@@ -1,0 +1,9 @@
+﻿Это не студия.
+
+GitHub сам прикладывает к каждому выпуску архивы «Source code», убрать их нельзя.
+Студии в них нет.
+
+Скачать ObjectCraft Studio:
+https://objectcraft.github.io/ObjectCraft/
+
+Группа в Telegram: https://t.me/ObjectCraft_Oc

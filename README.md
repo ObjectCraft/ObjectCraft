@@ -1,6 +1,6 @@
 <p align="center"><img src="images/banner.png" alt="ObjectCraft — своя студия и свой компилятор"></p>
 
-<h3 align="center"><a href="https://github.com/ObjectCraft/ObjectCraft/releases/latest">⬇ Скачать последнюю версию</a> &nbsp;·&nbsp; <a href="https://t.me/ObjectCraft_Oc">💬 Группа в Telegram</a></h3>
+<h3 align="center"><a href="https://objectcraft.github.io/ObjectCraft/">⬇ Скачать последнюю версию</a> &nbsp;·&nbsp; <a href="https://t.me/ObjectCraft_Oc">💬 Группа в Telegram</a></h3>
 
 <p align="center">Windows 10 или 11, 64-bit · около 110 МБ · установка не нужна · бесплатно</p>
 

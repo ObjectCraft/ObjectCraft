@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Скачать ObjectCraft Studio</title>
+<meta name="description" content="Студия, компилятор и библиотеки для программ под Windows. Бесплатно, установка не нужна.">
+<meta property="og:title" content="ObjectCraft Studio">
+<meta property="og:description" content="Студия, компилятор и библиотеки для программ под Windows. Бесплатно.">
+<meta property="og:image" content="https://objectcraft.github.io/ObjectCraft/images/banner.png">
+<link rel="icon" href="images/logo.svg" type="image/svg+xml">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:17px/1.55 "Segoe UI",system-ui,sans-serif;color:#1b2333;background:#fff}
+a{color:#1f56d8}
+.top{background:linear-gradient(135deg,#6ea0ff 0%,#2358dc 48%,#142f86 100%);color:#fff;text-align:center;padding:48px 20px 210px}
+.top img{width:92px;height:92px;border-radius:22px}
+h1{font-size:46px;line-height:1.15;margin:16px 0 8px}
+.lead{font-size:20px;margin:0 auto 28px;max-width:640px}
+.get{display:inline-block;background:#fff;color:#1746bd;font-size:24px;font-weight:600;text-decoration:none;padding:18px 44px;border-radius:14px;box-shadow:0 10px 28px rgba(8,22,74,.35)}
+.get:hover{background:#eef3ff}
+.get:focus-visible{outline:3px solid #ffd76a;outline-offset:3px}
+.facts{margin:16px 0 0;font-size:16px}
+main{max-width:980px;margin:-170px auto 0;padding:0 20px 40px}
+.shot{display:block;width:100%;height:auto;border-radius:10px;box-shadow:0 18px 50px rgba(15,30,80,.3)}
+h2{font-size:25px;margin:44px 0 10px}
+li{margin:6px 0}
+details{margin-top:40px;border:1px solid #d5dcec;border-radius:12px;padding:14px 20px}
+summary{cursor:pointer;font-weight:600;font-size:19px}
+#news h3{font-size:17px;margin:18px 0 4px}
+footer{border-top:1px solid #e1e6f1;margin-top:44px;padding-top:18px;font-size:16px}
+footer a{margin-right:22px;white-space:nowrap}
+@media(max-width:600px){h1{font-size:34px}.lead{font-size:18px}.get{font-size:20px;padding:16px 26px}.top{padding-bottom:130px}main{margin-top:-100px}}
+</style>
+</head>
+<body>
+<header class="top">
+<img src="images/logo.svg" alt="">
+<h1>ObjectCraft Studio</h1>
+<p class="lead">Своя студия и свой компилятор: программы под Windows на Паскале. Всё в одной папке.</p>
+<a class="get" id="get" href="https://github.com/ObjectCraft/ObjectCraft/releases/latest">Скачать бесплатно</a>
+<p class="facts" id="facts">Windows 10 или 11, 64-bit · около 110 МБ · установка не нужна</p>
+</header>
+<main>
+<img class="shot" src="images/studio-form.png" width="1486" height="893" alt="Студия: форма, свойства и палитра компонентов">
+<h2>Как начать</h2>
+<ol>
+<li>Распакуйте архив в папку, куда можно записывать, например <b>C:\ObjectCraft</b>.</li>
+<li>Запустите <b>ObjectCraft Studio.exe</b>.</li>
+<li>Выберите <b>Файл → Новое → Приложение…</b> или откройте готовый пример и нажмите <b>F9</b>.</li>
+</ol>
+<h2>Если Windows показала синее окно</h2>
+<p>Так Windows встречает новые программы без платной подписи издателя. Если вы скачали архив с этой страницы, нажмите <b>Подробнее → Выполнить в любом случае</b>.</p>
+<h2>Студия уже есть?</h2>
+<p>Скачивать заново не нужно: <b>Справка → Проверить обновления…</b></p>
+<details id="box" hidden><summary>Что нового</summary><div id="news"></div></details>
+<footer>
+<a href="https://t.me/ObjectCraft_Oc">Группа в Telegram</a>
+<a href="https://github.com/ObjectCraft/ObjectCraft/issues/new/choose">Сообщить об ошибке</a>
+<a href="https://github.com/ObjectCraft/ObjectCraft/blob/main/LICENSE.md">Условия</a>
+<a href="https://github.com/ObjectCraft/ObjectCraft">Подробнее о студии</a>
+</footer>
+</main>
+<script>
+// Последнюю версию страница узнаёт сама. Не вышло — кнопка ведёт на страницу выпуска.
+fetch('https://api.github.com/repos/ObjectCraft/ObjectCraft/releases/latest')
+  .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(function (rel) {
+    var zip = rel.assets.find(function (a) { return /^ObjectCraft-Studio-[\d.]+\.zip$/.test(a.name); });
+    if (!zip) return;
+    var version = rel.tag_name.replace(/^v/, '');
+    document.getElementById('get').href = zip.browser_download_url;
+    document.getElementById('facts').textContent = 'Версия ' + version + ' · ' + Math.round(zip.size / 1048576) +
+      ' МБ · Windows 10 или 11, 64-bit · установка не нужна';
+    showNews(rel.body || '', version);
+  })
+  .catch(function (e) { console.warn('Версия не получена:', e); });
+
+function showNews(body, version) {
+  var news = document.getElementById('news'), list = null, on = false;
+  body.split(/\r?\n/).forEach(function (line) {
+    if (/^## /.test(line)) { on = line.indexOf('Что нового') > 0; return; }
+    if (!on) return;
+    var head = /^\*\*(.+)\*\*$/.exec(line), item = /^- (.+)$/.exec(line), el;
+    if (head) { el = document.createElement('h3'); el.textContent = head[1]; news.appendChild(el); list = null; }
+    if (item) {
+      if (!list) { list = document.createElement('ul'); news.appendChild(list); }
+      el = document.createElement('li'); el.textContent = item[1]; list.appendChild(el);
+    }
+  });
+  if (!news.firstChild) return;
+  document.querySelector('#box summary').textContent = 'Что нового в версии ' + version;
+  document.getElementById('box').hidden = false;
+}
+</script>
+</body>
+</html>
