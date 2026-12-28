@@ -1,6 +1,6 @@
 <p align="center"><img src="images/banner.png" alt="ObjectCraft — своя студия и свой компилятор"></p>
 
-<h3 align="center"><a href="https://github.com/ObjectCraft/ObjectCraft/releases/latest">⬇ Скачать последнюю версию</a></h3>
+<h3 align="center"><a href="https://github.com/ObjectCraft/ObjectCraft/releases/latest">⬇ Скачать последнюю версию</a> &nbsp;·&nbsp; <a href="https://t.me/ObjectCraft_Oc">💬 Группа в Telegram</a></h3>
 
 <p align="center">Windows 10 или 11, 64-bit · около 110 МБ · установка не нужна · бесплатно</p>
 
@@ -68,9 +68,13 @@ end.
 
 Каждое обновление подписано. Если файл подменили или он скачался с ошибкой, студия его не поставит.
 
+## Помощь и новости
+
+Подписывайтесь на [группу ObjectCraft в Telegram](https://t.me/ObjectCraft_Oc): там новости, ответы на вопросы и техподдержка.
+
 ## Нашли ошибку?
 
-[Напишите нам](https://github.com/ObjectCraft/ObjectCraft/issues/new/choose): что делали, что получилось и что ожидали. Снимок окна очень помогает.
+[Напишите нам](https://github.com/ObjectCraft/ObjectCraft/issues/new/choose): что делали, что получилось и что ожидали. Снимок окна очень помогает. Можно и в [группе](https://t.me/ObjectCraft_Oc).
 
 ## Условия
 
