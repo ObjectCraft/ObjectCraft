@@ -1,0 +1,296 @@
+﻿program ShaderGallery;
+
+{ Галерея шейдеров: живые картинки на видеокарте (компонент TShaderView, палитра «Эффекты»).
+
+  Слева — плитки: щелчок открывает картинку крупно справа, под ней — её код. Код можно править: «Запустить» (или
+  Ctrl+Enter) собирает его сразу; ошибка показывается по-русски с номером строки, а картинка остаётся прежней.
+  «Сломать» нарочно убирает одну «;» — посмотреть, как выглядит ошибка; «Как было» возвращает код.
+  Ведите мышью по картинкам: многие отвечают ей (ветер у огня, фрактал Жюлиа, рябь, капли).
+
+  Свой код — функция float4 Scene(Input i): цвет и прозрачность точки. Что есть в Input — в начале Scenes.oc. }
+
+uses
+  Winapi.Windows, Oc.Sys, Oc.Classes, Oc.Graphics, Oc.Controls, Oc.Forms, Oc.StdCtrls, Oc.ExtCtrls,
+  Oc.ShaderView, Scenes in 'Scenes.oc';
+
+const
+  TileW = 132;
+  TileH = 84;
+  TileGap = 10;
+  TileCols = 4;
+
+type
+  TMainForm = class(TForm)
+  private
+    FList: TArray<TScene>;
+    FTiles: TArray<TShaderView>;
+    FTitles: TArray<TLabel>;
+    FLeft: TPanel;
+    FBig: TShaderView;
+    FName, FHint, FError: TLabel;
+    FCode: TMemo;
+    FRun, FBreak, FReset: TButton;
+    FIndex: Integer;
+    procedure TileClick(Sender: TObject);
+    procedure RunClick(Sender: TObject);
+    procedure BreakClick(Sender: TObject);
+    procedure ResetClick(Sender: TObject);
+    procedure CodeKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure ShowError;
+    function AddButton(const ACaption: string; AX: Integer; AClick: TNotifyEvent): TButton;
+  public
+    constructor Create(AOwner: TComponent); override;
+    procedure Open(Index: Integer);
+  end;
+
+constructor TMainForm.Create(AOwner: TComponent);
+var
+  I: Integer;
+  Right, Head, Bar: TPanel;
+  T: TShaderView;
+  L: TLabel;
+begin
+  inherited Create(AOwner);
+  Caption := 'Галерея шейдеров';
+  SetBounds(60, 40, 1280, 800);
+  Color := $FF101521;
+  FList := SceneList;
+
+  { слева — плитки в четыре столбца }
+  FLeft := TPanel.Create(Self);
+  FLeft.Parent := Self;
+  FLeft.Align := alLeft;
+  FLeft.Width := TileCols * (TileW + TileGap) + TileGap;
+  FLeft.Color := $FF0B0F18;
+  FLeft.ShowCaption := False;
+  FLeft.BorderWidth := 0;
+  SetLength(FTiles, Length(FList));
+  SetLength(FTitles, Length(FList));
+  for I := 0 to High(FList) do
+  begin
+    T := TShaderView.Create(Self);
+    T.Parent := FLeft;
+    T.SetBounds(TileGap + (I mod TileCols) * (TileW + TileGap), TileGap + (I div TileCols) * (TileH + 28),
+      TileW, TileH);
+    T.Radius := 8;
+    T.Color := $FF000000;
+    if FList[I].Builtin <> '' then
+      T.Scene := FList[I].Builtin
+    else
+      T.Source := FList[I].Code;
+    T.Hint := FList[I].Hint;
+    T.ShowHint := True;
+    T.Tag := I;
+    T.OnClick := TileClick;
+    FTiles[I] := T;
+    L := TLabel.Create(Self);
+    L.Parent := FLeft;
+    L.SetBounds(T.Left, T.Top + TileH + 4, TileW, 20);
+    L.Caption := FList[I].Name;
+    L.Font.Color := $FFB8C0D6;
+    FTitles[I] := L;
+  end;
+
+  { справа — крупно, имя и пояснение, код, строка ошибки и кнопки; всё тянется с окном }
+  Right := TPanel.Create(Self);
+  Right.Parent := Self;
+  Right.Align := alClient;
+  Right.Color := $FF101521;
+  Right.ShowCaption := False;
+  Right.BorderWidth := 0;
+  Right.Padding.Left := 12;
+  Right.Padding.Top := 10;
+  Right.Padding.Right := 12;
+
+  FBig := TShaderView.Create(Self);
+  FBig.Parent := Right;
+  FBig.Align := alTop;
+  FBig.Height := 360;
+  FBig.Radius := 12;
+  FBig.Color := $FF000000;
+
+  Head := TPanel.Create(Self);
+  Head.Parent := Right;
+  Head.Align := alTop;
+  Head.Top := 400;
+  Head.Height := 66;
+  Head.Color := $FF101521;
+  Head.ShowCaption := False;
+  Head.BorderWidth := 0;
+  FName := TLabel.Create(Self);
+  FName.Parent := Head;
+  FName.SetBounds(4, 10, 600, 28);
+  FName.Font.Size := 15;
+  FName.Font.Weight := 700;
+  FName.Font.Color := $FFFFFFFF;
+  FHint := TLabel.Create(Self);
+  FHint.Parent := Head;
+  FHint.SetBounds(4, 40, 660, 22);
+  FHint.Anchors := [akLeft, akTop, akRight];
+  FHint.Font.Color := $FF9AA6C4;
+
+  Bar := TPanel.Create(Self);
+  Bar.Parent := Right;
+  Bar.Align := alBottom;
+  Bar.Height := 52;
+  Bar.Color := $FF101521;
+  Bar.ShowCaption := False;
+  Bar.BorderWidth := 0;
+  FRun := AddButton('▶ Запустить  (Ctrl+Enter)', 4, RunClick);
+  FRun.Parent := Bar;
+  FRun.Width := 210;
+  FBreak := AddButton('Сломать', 224, BreakClick);
+  FBreak.Parent := Bar;
+  FReset := AddButton('Как было', 340, ResetClick);
+  FReset.Parent := Bar;
+
+  { строка ошибки — над кнопками, переносится, если длинная }
+  FError := TLabel.Create(Self);
+  FError.Parent := Right;
+  FError.Align := alBottom;
+  FError.Height := 44;
+  FError.WordWrap := True;
+  FError.Layout := vaCenter;
+
+  FCode := TMemo.Create(Self);
+  FCode.Parent := Right;
+  FCode.Align := alClient;
+  FCode.Color := $FF0B0F18;
+  FCode.Font.Name := 'Consolas';
+  FCode.Font.Size := 11;
+  FCode.Font.Color := $FFE6E9F2;
+  FCode.ScrollBars := ssBoth;
+  FCode.WordWrap := False;
+  FCode.WantTabs := True;
+  FCode.OnKeyDown := CodeKeyDown;
+
+  FIndex := -1;
+  Open(0);
+end;
+
+function TMainForm.AddButton(const ACaption: string; AX: Integer; AClick: TNotifyEvent): TButton;
+begin
+  Result := TButton.Create(Self);
+  Result.SetBounds(AX, 10, 106, 32);
+  Result.Caption := ACaption;
+  Result.OnClick := AClick;
+end;
+
+procedure TMainForm.Open(Index: Integer);
+var
+  I: Integer;
+  S: TScene;
+begin
+  if (Index < 0) or (Index > High(FList)) then
+    Exit;
+  FIndex := Index;
+  S := FList[Index];
+  for I := 0 to High(FTitles) do
+    if I = Index then
+      FTitles[I].Font.Color := $FFFFD166
+    else
+      FTitles[I].Font.Color := $FFB8C0D6;
+  FName.Caption := S.Name;
+  FHint.Caption := S.Hint;
+  if S.Builtin <> '' then
+  begin
+    FBig.Source := '';
+    FBig.Scene := S.Builtin;
+    FCode.Lines.Text := '// «' + S.Name + '» — готовая картинка библиотеки, её код встроен.' + #13#10 +
+      '// В программе: ShaderView1.Scene := ''' + S.Builtin + ''';' + #13#10 +
+      '// Цвета — Tint и Tint2, скорость — Speed, яркость — Intensity.' + #13#10 +
+      '// Свой код — выберите любую другую плитку и правьте её.';
+    FCode.ReadOnly := True;
+  end
+  else
+  begin
+    FBig.Scene := '';
+    FBig.Source := S.Code;
+    FCode.Lines.Text := S.Code;
+    FCode.ReadOnly := False;
+  end;
+  FRun.Enabled := S.Builtin = '';
+  FBreak.Enabled := S.Builtin = '';
+  FReset.Enabled := S.Builtin = '';
+  ShowError;
+end;
+
+procedure TMainForm.ShowError;
+begin
+  if FBig.ShaderError <> '' then
+  begin
+    FError.Font.Color := $FFFF6B6B;
+    FError.Caption := FBig.ShaderError;
+  end
+  else if FIndex >= 0 then
+  begin
+    FError.Font.Color := $FF7EE787;
+    if FList[FIndex].Builtin <> '' then
+      FError.Caption := 'Готовая картинка'
+    else
+      FError.Caption := 'Собралось — идёт на видеокарте';
+  end;
+end;
+
+procedure TMainForm.TileClick(Sender: TObject);
+begin
+  Open(TComponent(Sender).Tag);
+end;
+
+procedure TMainForm.RunClick(Sender: TObject);
+var
+  Old: string;
+begin
+  if (FIndex < 0) or (FList[FIndex].Builtin <> '') then
+    Exit;
+  Old := FBig.Source;
+  FBig.Source := FCode.Lines.Text;
+  ShowError;
+  { не собралось — картинка остаётся прежней, текст ошибки виден внизу }
+  if FBig.ShaderError <> '' then
+  begin
+    FError.Caption := FBig.ShaderError;
+    FBig.Source := Old;
+  end
+  else
+    FTiles[FIndex].Source := FCode.Lines.Text;
+end;
+
+procedure TMainForm.BreakClick(Sender: TObject);
+var
+  S: string;
+  P: Integer;
+begin
+  S := FCode.Lines.Text;
+  { убрать первую «;» — компилятор споткнётся на следующей строке }
+  P := Pos(';', S);
+  if P > 0 then
+    Delete(S, P, 1);
+  FCode.Lines.Text := S;
+  RunClick(nil);
+end;
+
+procedure TMainForm.ResetClick(Sender: TObject);
+begin
+  if FIndex < 0 then
+    Exit;
+  FCode.Lines.Text := FList[FIndex].Code;
+  RunClick(nil);
+end;
+
+procedure TMainForm.CodeKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if (Key = VK_RETURN) and (ssCtrl in Shift) then
+  begin
+    Key := 0;
+    RunClick(nil);
+  end;
+end;
+
+var
+  MainForm: TMainForm;
+begin
+  Application.Initialize;
+  Application.CreateForm(TMainForm, MainForm);
+  Application.Run;
+end.

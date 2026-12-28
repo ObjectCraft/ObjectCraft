@@ -1,0 +1,92 @@
+﻿unit Main;
+
+{ Калькулятор: два числа и действие. Обработчики кнопок — в OnClick (см. Main.ocf, двойной щелчок по кнопке в
+  «Форме» ведёт сюда). }
+
+interface
+
+uses
+  Oc.Sys, Oc.Classes, Oc.Controls, Oc.Forms, Oc.FormFile, Oc.StdCtrls;
+
+type
+  TForm1 = class(TForm)
+  published
+    Title: TLabel;
+    A: TEdit;
+    B: TEdit;
+    Plus: TButton;
+    Minus: TButton;
+    Times: TButton;
+    Divide: TButton;
+    Answer: TLabel;
+    procedure PlusClick(Sender: TObject);
+    procedure MinusClick(Sender: TObject);
+    procedure TimesClick(Sender: TObject);
+    procedure DivideClick(Sender: TObject);
+  private
+    procedure Calc(Op: Char);
+  end;
+
+var
+  Form1: TForm1;
+
+implementation
+
+{$R *.ocf}
+
+{ Число из поля: годится и запятая, и точка. }
+function ReadNumber(const S: string; out X: Double): Boolean;
+var
+  T: string;
+  Code: Integer;
+begin
+  T := StringReplace(Trim(S), ',', '.', [rfReplaceAll]);
+  Val(T, X, Code);
+  Result := (T <> '') and (Code = 0);
+end;
+
+procedure TForm1.Calc(Op: Char);
+var
+  X, Y, R: Double;
+begin
+  if not ReadNumber(A.Text, X) or not ReadNumber(B.Text, Y) then
+  begin
+    Answer.Caption := 'Введите два числа';
+    Exit;
+  end;
+  case Op of
+    '+': R := X + Y;
+    '-': R := X - Y;
+    '*': R := X * Y;
+  else
+    if Y = 0 then
+    begin
+      Answer.Caption := 'На ноль делить нельзя';
+      Exit;
+    end;
+    R := X / Y;
+  end;
+  Answer.Caption := 'Ответ: ' + FloatToStr(R);
+end;
+
+procedure TForm1.PlusClick(Sender: TObject);
+begin
+  Calc('+');
+end;
+
+procedure TForm1.MinusClick(Sender: TObject);
+begin
+  Calc('-');
+end;
+
+procedure TForm1.TimesClick(Sender: TObject);
+begin
+  Calc('*');
+end;
+
+procedure TForm1.DivideClick(Sender: TObject);
+begin
+  Calc('/');
+end;
+
+end.

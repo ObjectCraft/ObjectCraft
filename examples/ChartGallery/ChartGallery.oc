@@ -1,0 +1,779 @@
+﻿program ChartGallery;
+
+{ Галерея графиков TChart (страница палитры ObjectCraft, модуль Oc.Chart) — всё на одном компоненте, без внешних
+  библиотек. Шесть вкладок:
+
+    Продажи    — столбцы «Факт» (месяцы ниже плана — красные), плавная штриховая линия «План» с кружками,
+                 маржа в процентах по правой оси (YAxis = caRight), подписи значений, формат '#,##0';
+    Биржа      — 250 торговых дней: японские свечи своим рисованием (OnDrawSeries — рисуем сами по
+                 DataToScreen), скользящие средние 20 и 50, полосы Боллинджера, даты по оси X, сведения
+                 о свече под мышью (OnHoverPoint);
+    300 000    — три сигнала по 100 000 точек: колесо — масштаб вокруг мыши, перетаскивание — сдвиг,
+                 двойной щелчок — весь график; внизу — сколько длится рисование (LastPaintMs);
+    Структура  — «бублик» долей расходов (PieHole, проценты на долях) и столбцы поперёк долями до 100 %
+                 (BarHorizontal, BarMode = bmStacked100);
+    Точки      — три облака по 300 точек (csPoint) и линия тренда методом наименьших квадратов;
+    Погода     — неделя по часам: температура плавной областью с подписями «+5°» (OnGetAxisLabel),
+                 под ней — осадки столбиками; две оси дат.
+
+  Щелчок по пункту легенды прячет серию. Кнопки сверху: картинка графика в PNG (в 2 раза крупнее экрана),
+  в буфер обмена (вставить в Word), сбросить масштаб.
+
+  ChartGallery --selftest — строит все вкладки, рисует каждый график в картинку и сохраняет PNG во временную
+  папку, проверяет свечи, правую ось, масштаб и скорость рисования, печатает итог, пишет его в
+  ChartGallery.selftest.txt рядом с программой и закрывается. }
+
+uses
+  Winapi.Windows, Oc.Sys, Oc.Types, Oc.Classes, Oc.Math, Oc.Graphics, Oc.Controls, Oc.Forms, Oc.StdCtrls,
+  Oc.ExtCtrls, Oc.ComCtrls, Oc.Chart;
+
+const
+  Months: array[0..11] of string = ('Янв', 'Фев', 'Мар', 'Апр', 'Май', 'Июн', 'Июл', 'Авг', 'Сен', 'Окт', 'Ноя', 'Дек');
+  Fact: array[0..11] of Double = (1180, 1040, 1390, 1460, 1310, 1620, 1580, 1490, 1730, 1810, 1700, 2140);
+  Plan: array[0..11] of Double = (1100, 1120, 1250, 1350, 1400, 1500, 1550, 1600, 1650, 1750, 1850, 2000);
+  Margin: array[0..11] of Double = (18.5, 16.2, 21.0, 22.4, 19.1, 24.8, 23.9, 21.7, 26.3, 27.1, 24.6, 29.4);
+  Up = TAlphaColor($FF16A34A);
+  Down = TAlphaColor($FFDC2626);
+  Days = 250;
+
+type
+  { Свеча: цена открытия, наибольшая, наименьшая, закрытия. }
+  TCandle = record
+    Day: TDateTime;
+    Open, High, Low, Close: Double;
+  end;
+
+  TMainForm = class(TForm)
+  private
+    FPages: TPageControl;
+    FStatus: TLabel;
+    FCharts: array of TChart;          // главный график каждой вкладки — для кнопок сверху
+    FSales, FStock, FBig, FPie, FShare, FScatter, FTemp, FRain: TChart;
+    FPrice, FRange: TChartSeries;
+    FCandles: array of TCandle;
+    FCandlesDrawn: Integer;            // сколько раз нарисованы свечи (для самопроверки)
+    FStockInfo, FBigInfo: TLabel;
+    FTimer: TTimer;
+    function AddPage(const ACaption: string): TTabSheet;
+    function NewChart(AParent: TWinControl; AAlign: TAlign; ASize: Integer = 0): TChart;
+    function CurrentChart: TChart;
+    procedure BuildSales;
+    procedure BuildStock;
+    procedure BuildBig;
+    procedure BuildStructure;
+    procedure BuildScatter;
+    procedure BuildWeather;
+    procedure StockDraw(Sender: TChart; Series: TChartSeries; Canvas: TCanvas; const ARect: TRectF;
+      var DefaultDraw: Boolean);
+    procedure StockHover(Sender: TChart; SeriesIndex, PointIndex: Integer);
+    procedure PieDraw(Sender: TChart; Series: TChartSeries; Canvas: TCanvas; const ARect: TRectF;
+      var DefaultDraw: Boolean);
+    procedure WeatherLabel(Sender: TChart; Axis: TChartAxisKind; const Value: Double; var Text: string);
+    procedure BigTick(Sender: TObject);
+    procedure SaveClick(Sender: TObject);
+    procedure CopyClick(Sender: TObject);
+    procedure ResetClick(Sender: TObject);
+  public
+    constructor Create(AOwner: TComponent); override;
+  end;
+
+{ Нормальное распределение (Бокс — Мюллер): среднее 0, разброс 1. }
+function Gauss: Double;
+var
+  U: Double;
+begin
+  repeat
+    U := Random;
+  until U > 1e-12;
+  Result := Sqrt(-2 * Ln(U)) * Cos(2 * Pi * Random);
+end;
+
+constructor TMainForm.Create(AOwner: TComponent);
+var
+  Top: TPanel;
+  B: TButton;
+  X: Integer;
+  procedure AddButton(const ACaption: string; AWidth: Integer; AClick: TNotifyEvent);
+  begin
+    B := TButton.Create(Self);
+    B.Parent := Top;
+    B.SetBounds(X, 8, AWidth, 30);
+    B.Caption := ACaption;
+    B.OnClick := AClick;
+    Inc(X, AWidth + 8);
+  end;
+begin
+  inherited Create(AOwner);
+  Caption := 'ChartGallery — графики TChart';
+  SetBounds(60, 40, 1180, 780);
+  RandSeed := 2026;                    // одни и те же «случайные» данные при каждом запуске
+  Top := TPanel.Create(Self);
+  Top.Parent := Self;
+  Top.Align := alTop;
+  Top.Height := 46;
+  Top.Caption := '';
+  X := 8;
+  AddButton('Сохранить PNG', 140, SaveClick);
+  AddButton('В буфер обмена', 140, CopyClick);
+  AddButton('Сбросить масштаб', 150, ResetClick);
+  FStatus := TLabel.Create(Self);
+  FStatus.Parent := Top;
+  FStatus.SetBounds(X + 8, 14, 600, 24);
+  FStatus.Caption := 'Колесо — масштаб, перетаскивание — сдвиг, двойной щелчок — весь график, щелчок по легенде — спрятать серию';
+  FPages := TPageControl.Create(Self);
+  FPages.Parent := Self;
+  FPages.Align := alClient;
+  BuildSales;
+  BuildStock;
+  BuildBig;
+  BuildStructure;
+  BuildScatter;
+  BuildWeather;
+  FPages.ActivePageIndex := 0;
+  FTimer := TTimer.Create(Self);
+  FTimer.Interval := 500;
+  FTimer.OnTimer := BigTick;
+end;
+
+function TMainForm.AddPage(const ACaption: string): TTabSheet;
+begin
+  Result := TTabSheet.Create(Self);
+  Result.PageControl := FPages;
+  Result.Caption := ACaption;
+end;
+
+function TMainForm.NewChart(AParent: TWinControl; AAlign: TAlign; ASize: Integer): TChart;
+begin
+  Result := TChart.Create(Self);
+  Result.Parent := AParent;
+  if AAlign in [alTop, alBottom] then
+    Result.Height := ASize
+  else if AAlign in [alLeft, alRight] then
+    Result.Width := ASize;
+  Result.Align := AAlign;
+end;
+
+function TMainForm.CurrentChart: TChart;
+begin
+  Result := FCharts[FPages.ActivePageIndex];
+end;
+
+{ ---------- Продажи: столбцы, линия плана, правая ось ---------- }
+
+procedure TMainForm.BuildSales;
+var
+  S, P, M: TChartSeries;
+  I: Integer;
+  C: TAlphaColor;
+begin
+  FSales := NewChart(AddPage('Продажи'), alClient);
+  FCharts := FCharts + [FSales];
+  FSales.Title := 'Продажи 2026: факт, план и маржа';
+  FSales.YAxisTitle := 'тыс. ₽';
+  FSales.Y2AxisTitle := 'маржа, %';
+  FSales.ValueFormat := '#,##0';
+  FSales.YAxisFormat := '#,##0';
+  FSales.ShowValues := True;           // числа над столбцами
+  FSales.LegendPosition := lpTop;
+  S := FSales.Series.Add;
+  S.Kind := csBar;
+  S.Title := 'Факт';
+  S.Color := TAlphaColor($FF3B82F6);
+  P := FSales.Series.Add;
+  P.Kind := csLine;
+  P.Title := 'План';
+  P.Color := TAlphaColor($FFF59E0B);
+  P.Smooth := True;
+  P.ShowMarkers := True;
+  P.LineStyle := psDash;
+  P.LineWidth := 2.5;
+  M := FSales.Series.Add;
+  M.Kind := csLine;
+  M.Title := 'Маржа, %';
+  M.Color := TAlphaColor($FF8B5CF6);
+  M.YAxis := caRight;                  // своя шкала справа
+  M.ShowMarkers := True;
+  M.MarkerSize := 6;
+  for I := 0 to 11 do
+  begin
+    { месяц ниже плана — свой цвет столбца }
+    if Fact[I] < Plan[I] then
+      C := Down
+    else
+      C := 0;
+    S.Add(Fact[I], Months[I], C);
+    P.Add(Plan[I]);
+    M.Add(Margin[I]);
+  end;
+end;
+
+{ ---------- Биржа: свечи своим рисованием ---------- }
+
+procedure TMainForm.BuildStock;
+var
+  Sheet: TTabSheet;
+  D: TDateTime;
+  I, J, N: Integer;
+  Price, Change, Sum, Sum2, Mean, Dev: Double;
+  MA20, MA50, Upper, Lower: TChartSeries;
+begin
+  Sheet := AddPage('Биржа');
+  FStockInfo := TLabel.Create(Self);
+  FStockInfo.Parent := Sheet;
+  FStockInfo.Align := alBottom;
+  FStockInfo.Height := 26;
+  FStockInfo.Caption := '  Наведите мышь на свечу';
+  FStock := NewChart(Sheet, alClient);
+  FCharts := FCharts + [FStock];
+  FStock.Title := 'Акция «Пример»: свечи, средние 20 и 50 дней, полосы Боллинджера';
+  FStock.XAxisDates := True;
+  FStock.XAxisFormat := 'dd.mm.yy';
+  FStock.ValueFormat := '0.00';
+  FStock.YAxisTitle := '₽';
+  FStock.LegendPosition := lpTop;
+  { данные: случайное блуждание цены по рабочим дням }
+  SetLength(FCandles, Days);
+  D := EncodeDate(2026, 1, 12);
+  Price := 250;
+  for I := 0 to Days - 1 do
+  begin
+    while DayOfWeek(D) in [1, 7] do  // без субботы и воскресенья
+      D := D + 1;
+    FCandles[I].Day := D;
+    FCandles[I].Open := Price;
+    Change := Gauss * 4 + 0.25 * Sin(I / 18);
+    Price := Max(20, Price + Change);
+    FCandles[I].Close := Price;
+    FCandles[I].High := Max(FCandles[I].Open, Price) + Abs(Gauss) * 2.2;
+    FCandles[I].Low := Min(FCandles[I].Open, Price) - Abs(Gauss) * 2.2;
+    D := D + 1;
+  end;
+  { невидимая серия максимумов и минимумов — чтобы шкала Y охватила тени свечей }
+  FRange := FStock.Series.Add;
+  FRange.Kind := csPoint;
+  FRange.Title := 'Тени';
+  FRange.ShowInLegend := False;
+  { цена закрытия — по ней подсказка; рисуем её сами свечами (StockDraw) }
+  FPrice := FStock.Series.Add;
+  FPrice.Kind := csLine;
+  FPrice.Title := 'Свечи';
+  FPrice.Color := Up;
+  MA20 := FStock.Series.Add;
+  MA20.Title := 'Средняя 20';
+  MA20.Color := TAlphaColor($FF2563EB);
+  MA20.Smooth := True;
+  MA20.LineWidth := 2;
+  MA50 := FStock.Series.Add;
+  MA50.Title := 'Средняя 50';
+  MA50.Color := TAlphaColor($FFF97316);
+  MA50.Smooth := True;
+  MA50.LineWidth := 2;
+  Upper := FStock.Series.Add;
+  Upper.Title := 'Боллинджер ±2σ';
+  Upper.Color := TAlphaColor($A0808080);
+  Upper.LineStyle := psDot;
+  Lower := FStock.Series.Add;
+  Lower.Title := 'нижняя';
+  Lower.Color := TAlphaColor($A0808080);
+  Lower.LineStyle := psDot;
+  Lower.ShowInLegend := False;
+  FRange.BeginUpdate;
+  FPrice.BeginUpdate;
+  for I := 0 to Days - 1 do
+  begin
+    FRange.AddXY(FCandles[I].Day, FCandles[I].High);
+    FRange.AddXY(FCandles[I].Day, FCandles[I].Low);
+    FPrice.AddXY(FCandles[I].Day, FCandles[I].Close);
+    { скользящие средние и полосы — по ценам закрытия }
+    for N in [20, 50] do
+      if I >= N - 1 then
+      begin
+        Sum := 0;
+        Sum2 := 0;
+        for J := I - N + 1 to I do
+        begin
+          Sum := Sum + FCandles[J].Close;
+          Sum2 := Sum2 + Sqr(FCandles[J].Close);
+        end;
+        Mean := Sum / N;
+        if N = 20 then
+        begin
+          MA20.AddXY(FCandles[I].Day, Mean);
+          Dev := Sqrt(Max(0, Sum2 / N - Sqr(Mean)));
+          Upper.AddXY(FCandles[I].Day, Mean + 2 * Dev);
+          Lower.AddXY(FCandles[I].Day, Mean - 2 * Dev);
+        end
+        else
+          MA50.AddXY(FCandles[I].Day, Mean);
+      end;
+  end;
+  FPrice.EndUpdate;
+  FRange.EndUpdate;
+  FStock.OnDrawSeries := StockDraw;
+  FStock.OnHoverPoint := StockHover;
+  { начальный вид — последние три месяца; колесом можно отдалить до всего года }
+  FStock.ZoomTo(FCandles[Days - 66].Day, FCandles[Days - 1].Day + 1);
+end;
+
+procedure TMainForm.StockDraw(Sender: TChart; Series: TChartSeries; Canvas: TCanvas; const ARect: TRectF;
+  var DefaultDraw: Boolean);
+var
+  I, First: Integer;
+  X0, X1, W, YO, YC, YH, YL: Single;
+  Col: TAlphaColor;
+begin
+  if Series = FRange then
+  begin
+    DefaultDraw := False;              // только для шкалы — не рисуем
+    Exit;
+  end;
+  if Series <> FPrice then
+    Exit;
+  DefaultDraw := False;
+  Inc(FCandlesDrawn);
+  { ширина свечи — 70 % от расстояния в один день на экране }
+  W := Max(1, (Sender.DataToScreen(FCandles[0].Day + 1, 0).X - Sender.DataToScreen(FCandles[0].Day, 0).X) * 0.7);
+  Canvas.PushClip(ARect);
+  First := Max(0, FPrice.LowerBound(Sender.ViewMinX - 1));
+  for I := First to Days - 1 do
+  begin
+    if FCandles[I].Day > Sender.ViewMaxX + 1 then
+      Break;
+    X0 := Sender.DataToScreen(FCandles[I].Day, 0).X;
+    YO := Sender.DataToScreen(0, FCandles[I].Open).Y;
+    YC := Sender.DataToScreen(0, FCandles[I].Close).Y;
+    YH := Sender.DataToScreen(0, FCandles[I].High).Y;
+    YL := Sender.DataToScreen(0, FCandles[I].Low).Y;
+    if FCandles[I].Close >= FCandles[I].Open then
+      Col := Up
+    else
+      Col := Down;
+    { тень — от максимума до минимума, тело — от открытия до закрытия }
+    Canvas.Line(TPointF.Create(X0, YH), TPointF.Create(X0, YL), Col, 1);
+    X1 := X0 - W / 2;
+    Canvas.FillRect(TRectF.Create(X1, Min(YO, YC), X1 + W, Max(Max(YO, YC), Min(YO, YC) + 1)), Col);
+  end;
+  Canvas.PopClip;
+end;
+
+procedure TMainForm.StockHover(Sender: TChart; SeriesIndex, PointIndex: Integer);
+var
+  I: Integer;
+  C: TCandle;
+begin
+  if (SeriesIndex < 0) or (PointIndex < 0) then
+    Exit;
+  { номер свечи: у серии теней по две точки на день }
+  if Sender.Series[SeriesIndex] = FRange then
+    I := PointIndex div 2
+  else if Sender.Series[SeriesIndex] = FPrice then
+    I := PointIndex
+  else
+    I := Max(0, FPrice.LowerBound(Sender.Series[SeriesIndex].XValue[PointIndex] - 0.5));
+  if I >= Days then
+    Exit;
+  C := FCandles[I];
+  FStockInfo.Caption := Format('  %s   открытие %.2f   макс %.2f   мин %.2f   закрытие %.2f   %s %%',
+    [FormatDateTime('dddd, d mmmm yyyy', C.Day), C.Open, C.High, C.Low, C.Close,
+     FormatFloat('+0.00;-0.00;0.00', (C.Close / C.Open - 1) * 100)]);
+end;
+
+{ ---------- 300 000 точек ---------- }
+
+procedure TMainForm.BuildBig;
+var
+  Sheet: TTabSheet;
+  A, B, C: TChartSeries;
+  I: Integer;
+  T: Double;
+begin
+  Sheet := AddPage('300 000 точек');
+  FBigInfo := TLabel.Create(Self);
+  FBigInfo.Parent := Sheet;
+  FBigInfo.Align := alBottom;
+  FBigInfo.Height := 26;
+  FBig := NewChart(Sheet, alClient);
+  FCharts := FCharts + [FBig];
+  FBig.Title := 'Три сигнала по 100 000 точек: колесо — ближе, перетаскивание — сдвиг';
+  FBig.XAxisTitle := 'отсчёт';
+  FBig.ShowHoverHint := True;
+  A := FBig.Series.Add;
+  A.Kind := csArea;
+  A.Title := 'Шум + волна';
+  A.FillOpacity := 50;
+  B := FBig.Series.Add;
+  B.Title := 'Чирп (частота растёт)';
+  C := FBig.Series.Add;
+  C.Title := 'Затухающие биения';
+  A.BeginUpdate;
+  B.BeginUpdate;
+  C.BeginUpdate;
+  for I := 0 to 99999 do
+  begin
+    T := I / 1000;
+    A.AddXY(I, 3 * Sin(T) + Gauss * 0.6 - 6);
+    B.AddXY(I, 2 * Sin(T * T * 0.02) + 1);
+    C.AddXY(I, 4 * Exp(-T / 60) * Sin(T * 7) * Cos(T * 0.5) + 7);
+  end;
+  C.EndUpdate;
+  B.EndUpdate;
+  A.EndUpdate;
+end;
+
+procedure TMainForm.BigTick(Sender: TObject);
+begin
+  FBigInfo.Caption := Format('  Точек: 300 000.  Последнее рисование: %.1f мс.  Видно X: %.0f … %.0f',
+    [FBig.LastPaintMs, FBig.ViewMinX, FBig.ViewMaxX]);
+end;
+
+{ ---------- Структура: бублик и доли до 100 % ---------- }
+
+procedure TMainForm.BuildStructure;
+const
+  Costs: array[0..5] of string = ('Зарплата', 'Аренда', 'Реклама', 'Закупки', 'Связь и ИТ', 'Прочее');
+  CostSum: array[0..5] of Double = (4200, 1300, 950, 2600, 420, 380);
+  Channels: array[0..2] of string = ('Магазин', 'Сайт', 'Партнёры');
+  Share: array[0..2, 0..3] of Double = ((620, 580, 540, 500), (210, 290, 380, 470), (170, 160, 190, 230));
+var
+  Sheet: TTabSheet;
+  P, S: TChartSeries;
+  I, Q: Integer;
+begin
+  Sheet := AddPage('Структура');
+  FPie := NewChart(Sheet, alLeft, 540);
+  FCharts := FCharts + [FPie];
+  FPie.Title := 'Расходы за год, тыс. ₽';
+  FPie.PieHole := 0.55;                // «бублик»
+  FPie.ShowPiePercent := True;
+  FPie.ValueFormat := '#,##0';
+  FPie.LegendPosition := lpRight;
+  FPie.OnDrawSeries := PieDraw;        // сумма — в середине бублика
+  P := FPie.Series.Add;
+  P.Kind := csPie;
+  P.Title := 'Расходы';
+  for I := 0 to High(Costs) do
+    P.Add(CostSum[I], Costs[I]);
+  FShare := NewChart(Sheet, alClient);
+  FShare.Title := 'Каналы продаж по кварталам, доля';
+  FShare.BarMode := bmStacked100;      // каждая полоса — 100 %
+  FShare.BarHorizontal := True;
+  FShare.LegendPosition := lpBottom;
+  for I := 0 to High(Channels) do
+  begin
+    S := FShare.Series.Add;
+    S.Kind := csBar;
+    S.Title := Channels[I];
+    for Q := 0 to 3 do
+      S.Add(Share[I, Q], IntToStr(Q + 1) + ' кв.');
+  end;
+end;
+
+procedure TMainForm.PieDraw(Sender: TChart; Series: TChartSeries; Canvas: TCanvas; const ARect: TRectF;
+  var DefaultDraw: Boolean);
+var
+  I: Integer;
+  Sum: Double;
+  St: TTextStyle;
+  R: TRectF;
+begin
+  { доли рисует сам график (DefaultDraw остаётся True), а мы — подпись в дырке }
+  Sum := 0;
+  for I := 0 to Series.Count - 1 do
+    Sum := Sum + Series.YValue[I];
+  St := Sender.Font.TextStyle;
+  St.HorzAlign := haCenter;
+  St.VertAlign := vaCenter;
+  R := TRectF.Create((ARect.Left + ARect.Right) / 2 - 120, (ARect.Top + ARect.Bottom) / 2 - 40, (ARect.Left + ARect.Right) / 2 + 120,
+    (ARect.Top + ARect.Bottom) / 2 + 40);
+  St.Size := St.Size * 2;
+  St.Weight := 700;
+  Canvas.DrawText(FormatFloat('#,##0', Sum), TRectF.Create(R.Left, R.Top, R.Right, R.Top + 50), St,
+    TAlphaColor($FF1F2937));
+  St.Size := St.Size / 2;
+  St.Weight := 400;
+  Canvas.DrawText('тыс. ₽ за год', TRectF.Create(R.Left, R.Top + 48, R.Right, R.Bottom + 10), St,
+    TAlphaColor($FF6B7280));
+end;
+
+{ ---------- Точки: облака и линия тренда ---------- }
+
+procedure TMainForm.BuildScatter;
+const
+  Names: array[0..2] of string = ('Группа А', 'Группа Б', 'Группа В');
+  CX: array[0..2] of Double = (160, 172, 185);
+  CY: array[0..2] of Double = (55, 68, 84);
+var
+  S, T: TChartSeries;
+  G, I, N: Integer;
+  X, Y, SX, SY, SXY, SXX, K, B: Double;
+begin
+  FScatter := NewChart(AddPage('Точки'), alClient);
+  FCharts := FCharts + [FScatter];
+  FScatter.Title := 'Рост и вес: три группы и общий тренд';
+  FScatter.XAxisTitle := 'рост, см';
+  FScatter.YAxisTitle := 'вес, кг';
+  FScatter.ValueFormat := '0.0';
+  N := 0;
+  SX := 0; SY := 0; SXY := 0; SXX := 0;
+  for G := 0 to 2 do
+  begin
+    S := FScatter.Series.Add;
+    S.Kind := csPoint;
+    S.Title := Names[G];
+    S.MarkerSize := 7;
+    S.BeginUpdate;
+    for I := 1 to 300 do
+    begin
+      X := CX[G] + Gauss * 5;
+      Y := CY[G] + (X - CX[G]) * 0.9 + Gauss * 4;
+      S.AddXY(X, Y);
+      SX := SX + X; SY := SY + Y; SXY := SXY + X * Y; SXX := SXX + X * X;
+      Inc(N);
+    end;
+    S.EndUpdate;
+  end;
+  { наименьшие квадраты: Y = K·X + B }
+  K := (N * SXY - SX * SY) / (N * SXX - SX * SX);
+  B := (SY - K * SX) / N;
+  T := FScatter.Series.Add;
+  T.Kind := csLine;
+  T.Title := Format('Тренд: вес = %.2f·рост %s', [K, FormatFloat('+0.0;-0.0;0.0', B)]);
+  T.Color := TAlphaColor($FF111827);
+  T.LineWidth := 2.5;
+  T.LineStyle := psDash;
+  T.AddXY(140, K * 140 + B);
+  T.AddXY(205, K * 205 + B);
+end;
+
+{ ---------- Погода: температура и осадки, оси дат ---------- }
+
+procedure TMainForm.BuildWeather;
+var
+  Sheet: TTabSheet;
+  T, R: TChartSeries;
+  Start, Tm: TDateTime;
+  H: Integer;
+  V: Double;
+begin
+  Sheet := AddPage('Погода');
+  FRain := NewChart(Sheet, alBottom, 220);
+  FTemp := NewChart(Sheet, alClient);
+  FCharts := FCharts + [FTemp];
+  FTemp.Title := 'Температура за неделю по часам';
+  FTemp.XAxisDates := True;
+  FTemp.ValueFormat := '+0.0°;-0.0°;0°';
+  FTemp.OnGetAxisLabel := WeatherLabel; // шкала — «+5°», даты — в полночь, иначе часы
+  FTemp.ShowLegend := False;
+  T := FTemp.Series.Add;
+  T.Kind := csArea;
+  T.Title := 'Температура';
+  T.Color := TAlphaColor($FFEF4444);
+  T.Smooth := True;
+  T.FillOpacity := 70;
+  FRain.Title := 'Осадки, мм за час';
+  FRain.XAxisDates := True;
+  FRain.OnGetAxisLabel := WeatherLabel;
+  FRain.ValueFormat := '0.0 мм';
+  FRain.ShowLegend := False;
+  FRain.BarWidthPercent := 90;
+  R := FRain.Series.Add;
+  R.Kind := csBar;
+  R.Title := 'Осадки';
+  R.Color := TAlphaColor($FF0EA5E9);
+  Start := EncodeDate(2026, 4, 6);
+  for H := 0 to 7 * 24 - 1 do
+  begin
+    Tm := Start + H / 24;
+    { суточный ход + потепление к концу недели + немного шума }
+    V := 4 + H / 40 + 6 * Sin((H mod 24 - 9) / 24 * 2 * Pi) + Gauss * 0.3;
+    T.AddXY(Tm, V);
+    { дождь — двумя полосами, в середине и в конце недели }
+    if ((H > 50) and (H < 64)) or ((H > 130) and (H < 140)) then
+      R.AddXY(Tm, Abs(Gauss) * 1.8 + 0.2)
+    else
+      R.AddXY(Tm, 0);
+  end;
+end;
+
+procedure TMainForm.WeatherLabel(Sender: TChart; Axis: TChartAxisKind; const Value: Double; var Text: string);
+begin
+  if Axis = akX then
+  begin
+    { деление в полночь — день недели и дата, внутри дня — часы }
+    if Abs(Value - Round(Value)) < 1e-6 then
+      Text := FormatDateTime('ddd dd.mm', Value)
+    else
+      Text := FormatDateTime('hh:nn', Value);
+  end
+  else if Sender = FTemp then
+  begin
+    if Value > 0 then
+      Text := '+' + FormatFloat('0', Value) + '°'
+    else
+      Text := FormatFloat('0', Value) + '°';
+  end;
+end;
+
+{ ---------- кнопки ---------- }
+
+procedure TMainForm.SaveClick(Sender: TObject);
+var
+  F: string;
+begin
+  F := ExtractFilePath(ParamStr(0)) + 'ChartGallery-' + FPages.ActivePage.Caption + '.png';
+  CurrentChart.SaveToFile(F);
+  FStatus.Caption := 'Сохранено: ' + F;
+end;
+
+procedure TMainForm.CopyClick(Sender: TObject);
+begin
+  CurrentChart.CopyToClipboard;
+  FStatus.Caption := 'Картинка графика — в буфере обмена: вставьте её в Word или письмо (Ctrl+V)';
+end;
+
+procedure TMainForm.ResetClick(Sender: TObject);
+begin
+  CurrentChart.ResetZoom;
+end;
+
+{ ---------- --selftest ---------- }
+
+type
+  TSelfTest = class
+  private
+    FForm: TMainForm;
+    FOut: TStringList;
+    FBad: Integer;
+    FTimer: TTimer;
+    procedure Check(const AName: string; AOk: Boolean);
+    procedure Tick(Sender: TObject);
+  public
+    constructor Create(AForm: TMainForm);
+    destructor Destroy; override;
+  end;
+
+constructor TSelfTest.Create(AForm: TMainForm);
+begin
+  inherited Create;
+  FForm := AForm;
+  FOut := TStringList.Create;
+  FTimer := TTimer.Create(nil);
+  FTimer.Interval := 500;
+  FTimer.OnTimer := Tick;
+end;
+
+destructor TSelfTest.Destroy;
+begin
+  FTimer.Free;
+  FOut.Free;
+  inherited Destroy;
+end;
+
+procedure TSelfTest.Check(const AName: string; AOk: Boolean);
+begin
+  if AOk then
+    FOut.Add('ок     ' + AName)
+  else
+  begin
+    FOut.Add('ПЛОХО  ' + AName);
+    Inc(FBad);
+  end;
+end;
+
+procedure TSelfTest.Tick(Sender: TObject);
+var
+  F: TMainForm;
+  Dir, Name: string;
+  I, Saved: Integer;
+  B: TBitmap;
+  Ok: Boolean;
+  Charts: array of TChart;
+begin
+  FTimer.Enabled := False;
+  F := FForm;
+  Dir := IncludeTrailingPathDelimiter(GetEnvironmentVariable('TEMP')) + 'ChartGallery-selftest\';
+  ForceDirectories(Dir);
+  { каждую вкладку — показать и нарисовать }
+  for I := 0 to F.FPages.PageCount - 1 do
+  begin
+    F.FPages.ActivePageIndex := I;
+    Application.ProcessMessages;
+  end;
+  Check('вкладок 6', F.FPages.PageCount = 6);
+  { все графики — в PNG }
+  Charts := [F.FSales, F.FStock, F.FBig, F.FPie, F.FShare, F.FScatter, F.FTemp, F.FRain];
+  Saved := 0;
+  for I := 0 to High(Charts) do
+  begin
+    Name := Dir + 'chart' + IntToStr(I) + '.png';
+    DeleteFile(Name);
+    Charts[I].SaveToFile(Name);
+    if FileExists(Name) then
+      with TFileStream.Create(Name, fmOpenRead or fmShareDenyNone) do
+      try
+        if Size > 2000 then
+          Inc(Saved);
+      finally
+        Free;
+      end;
+  end;
+  Check(Format('картинки всех графиков сохранены: %d из %d (%s)', [Saved, Length(Charts), Dir]), Saved = Length(Charts));
+  { продажи: правая ось, красные столбцы ниже плана }
+  F.FSales.CalcLayout;
+  Check('продажи: правая ось маржи видна', F.FSales.HasY2Axis);
+  Check('продажи: февраль ниже плана — красный', F.FSales.Series[0].PointColor[1] = Down);
+  Check('продажи: январь — цвет палитры', F.FSales.Series[0].PointColor[0] = 0);
+  { биржа: свечи рисуются своим событием, вид — последние три месяца }
+  F.FCandlesDrawn := 0;
+  B := F.FStock.ToBitmap(1);
+  B.Free;
+  Check('биржа: свечи нарисованы своим рисованием', F.FCandlesDrawn > 0);
+  Check(Format('биржа: 250 дней, видно последние ~3 месяца (%.0f дн.)', [F.FStock.ViewMaxX - F.FStock.ViewMinX]),
+    (F.FPrice.Count = Days) and F.FStock.Zoomed and (F.FStock.ViewMaxX - F.FStock.ViewMinX < 100));
+  F.StockHover(F.FStock, 1, Days - 1);
+  Check('биржа: сведения о свече', Pos('закрытие', F.FStockInfo.Caption) > 0);
+  { 300 000 точек: масштаб и скорость }
+  B := F.FBig.ToBitmap(1);
+  B.Free;
+  Check(Format('300 000 точек нарисованы за %.1f мс (меньше 1 с)', [F.FBig.LastPaintMs]), F.FBig.LastPaintMs < 1000);
+  F.FBig.ZoomTo(40000, 41000);
+  F.FBig.CalcLayout;
+  Ok := F.FBig.Zoomed and (Abs(F.FBig.ViewMinX - 40000) < 1) and (Abs(F.FBig.ViewMaxX - 41000) < 1);
+  F.FBig.ResetZoom;
+  Check('масштаб ZoomTo и ResetZoom', Ok and not F.FBig.Zoomed);
+  { структура, точки, погода }
+  Check('бублик: 6 долей, дырка 0.55', (F.FPie.Series[0].Count = 6) and (Abs(F.FPie.PieHole - 0.55) < 1e-6));
+  Check('доли до 100 %: 3 канала × 4 квартала', (F.FShare.Series.Count = 3) and (F.FShare.Series[2].Count = 4));
+  Check('точки: 900 и линия тренда', (F.FScatter.Series[0].Count + F.FScatter.Series[1].Count +
+    F.FScatter.Series[2].Count = 900) and (F.FScatter.Series[3].Count = 2));
+  Name := '';
+  F.WeatherLabel(F.FTemp, akY, 5, Name);
+  Check('погода: подпись шкалы «+5°»: ' + Name, Name = '+5°');
+  Check('погода: 168 часов', (F.FTemp.Series[0].Count = 168) and (F.FRain.Series[0].Count = 168));
+  FOut.Add('плохо: ' + IntToStr(FBad));
+  for I := 0 to FOut.Count - 1 do
+    Writeln(FOut[I]);
+  FOut.SaveToFile(ChangeFileExt(ParamStr(0), '.selftest.txt'), TEncoding.UTF8);
+  ExitCode := Ord(FBad > 0);
+  F.Close;
+end;
+
+var
+  MainForm: TMainForm;
+  Test: TSelfTest;
+  I: Integer;
+begin
+  Application.Initialize;
+  Application.Title := 'ChartGallery';
+  Application.CreateForm(TMainForm, MainForm);
+  Test := nil;
+  for I := 1 to ParamCount do
+    if SameText(ParamStr(I), '--selftest') then
+    begin
+      AttachConsole(ATTACH_PARENT_PROCESS);
+      SetTextCodePage(Output, CP_UTF8);
+      Test := TSelfTest.Create(MainForm);
+    end;
+  Application.Run;
+  Test.Free;
+end.

@@ -1,0 +1,500 @@
+﻿program MiniWebServer;
+
+{ Свой веб-сервер на компоненте TWebServer (палитра «Интернет»).
+
+  Сервер отдаёт файлы из папки «www» рядом с программой (её и index.html программа создаёт при первом запуске) и
+  отвечает сам на два адреса — маршруты, каждый одной процедурой:
+    FServer.Get('/api/hello', procedure(Req: TWebAsk; Res: TWebReply)
+      begin
+        Res.Json(['message', 'Привет!', 'time', TimeToStr(Now)]);
+      end);
+    /api/hello — JSON с приветствием, временем и числом запросов;
+    /api/echo  — POST: возвращает присланный текст обратно.
+  Остальное — файл из «www» или 404 (событие OnServe здесь только пишет такие запросы в журнал). Маршруты и события
+  вызываются в главном потоке, поэтому журнал пишется прямо в список на форме. Сервер слушает только этот компьютер
+  (127.0.0.1).
+
+  MiniWebServer --selftest — сам запускает сервер на свободном порту, делает запросы, печатает итог, пишет его в
+  MiniWebServer.selftest.txt рядом с программой и закрывается. }
+
+uses
+  Winapi.Windows, Winapi.ShellAPI, Oc.Sys, Oc.Types, Oc.Classes, Oc.Graphics, Oc.Controls, Oc.Forms, Oc.StdCtrls,
+  Oc.ExtCtrls, Oc.IO, Oc.Json, Oc.NetComponents;
+
+const
+  ColorOk = $FF2E8B57;
+  ColorBad = $FFD03030;
+  ColorText = $FF404040;
+  MaxLog = 1000;
+
+  IndexHtml =
+    '<!doctype html>'#10 +
+    '<html lang="ru">'#10 +
+    '<head>'#10 +
+    '  <meta charset="utf-8">'#10 +
+    '  <title>MiniWebServer</title>'#10 +
+    '  <style>'#10 +
+    '    body { font-family: Segoe UI, sans-serif; max-width: 720px; margin: 40px auto; color: #222; }'#10 +
+    '    button { padding: 6px 14px; margin-right: 8px; }'#10 +
+    '    pre { background: #f3f4f7; padding: 12px; border-radius: 6px; min-height: 2em; }'#10 +
+    '  </style>'#10 +
+    '</head>'#10 +
+    '<body>'#10 +
+    '  <h1>Привет от MiniWebServer!</h1>'#10 +
+    '  <p>Эту страницу отдал компонент TWebServer из папки www. Её можно править — изменения видны сразу.</p>'#10 +
+    '  <p><button id="hello">GET /api/hello</button>'#10 +
+    '     <input id="text" value="Эхо, ты здесь?"> <button id="echo">POST /api/echo</button></p>'#10 +
+    '  <pre id="out"></pre>'#10 +
+    '  <script>'#10 +
+    '    const out = document.getElementById("out");'#10 +
+    '    document.getElementById("hello").onclick = async () => {'#10 +
+    '      const r = await fetch("/api/hello");'#10 +
+    '      out.textContent = JSON.stringify(await r.json(), null, 2);'#10 +
+    '    };'#10 +
+    '    document.getElementById("echo").onclick = async () => {'#10 +
+    '      const r = await fetch("/api/echo", { method: "POST", body: document.getElementById("text").value });'#10 +
+    '      out.textContent = await r.text();'#10 +
+    '    };'#10 +
+    '  </script>'#10 +
+    '</body>'#10 +
+    '</html>'#10;
+
+type
+  TMainForm = class(TForm)
+  private
+    FPort: TEdit;
+    FStartStop, FOpen, FClear: TButton;
+    FState, FFolderText: TLabel;
+    FLog: TListBox;
+    FServer: TWebServer;
+    function WwwFolder: string;
+    procedure EnsureWww;
+    procedure AddLog(const AText: string);
+    procedure UpdateState;
+    procedure StartStopClick(Sender: TObject);
+    procedure OpenClick(Sender: TObject);
+    procedure ClearClick(Sender: TObject);
+    procedure AddRoutes;
+    procedure LogAsk(Req: TWebAsk; Code: Integer; const What: string);
+    procedure ServerServe(Sender: TObject; Req: TWebAsk; Res: TWebReply);
+    procedure ServerError(Sender: TObject; const Message: string);
+  public
+    constructor Create(AOwner: TComponent); override;
+  end;
+
+constructor TMainForm.Create(AOwner: TComponent);
+var
+  Top, Bottom: TPanel;
+  L: TLabel;
+begin
+  inherited Create(AOwner);
+  Caption := 'Мини веб-сервер — компонент TWebServer';
+  SetBounds(100, 80, 860, 560);
+
+  FServer := TWebServer.Create(Self);
+  FServer.Folder := 'www';     // относительный путь — от папки программы
+  FServer.OnServe := ServerServe;
+  FServer.OnError := ServerError;
+  AddRoutes;
+
+  Top := TPanel.Create(Self);
+  Top.Parent := Self;
+  Top.Align := alTop;
+  Top.Height := 96;
+  Top.ShowCaption := False;
+  Top.BorderWidth := 0;
+  L := TLabel.Create(Self);
+  L.Parent := Top;
+  L.SetBounds(12, 16, 44, 24);
+  L.Layout := vaCenter;
+  L.Caption := 'Порт:';
+  FPort := TEdit.Create(Self);
+  FPort.Parent := Top;
+  FPort.SetBounds(60, 14, 80, 28);
+  FPort.NumbersOnly := True;
+  FPort.MaxLength := 5;
+  FPort.Text := '8080';
+  FStartStop := TButton.Create(Self);
+  FStartStop.Parent := Top;
+  FStartStop.SetBounds(152, 14, 130, 28);
+  FStartStop.OnClick := StartStopClick;
+  FOpen := TButton.Create(Self);
+  FOpen.Parent := Top;
+  FOpen.SetBounds(292, 14, 170, 28);
+  FOpen.Caption := 'Открыть в браузере';
+  FOpen.OnClick := OpenClick;
+  FClear := TButton.Create(Self);
+  FClear.Parent := Top;
+  FClear.SetBounds(472, 14, 140, 28);
+  FClear.Caption := 'Очистить журнал';
+  FClear.OnClick := ClearClick;
+  FState := TLabel.Create(Self);
+  FState.Parent := Top;
+  FState.SetBounds(12, 50, ClientWidth - 24, 20);
+  FState.Anchors := [akLeft, akTop, akRight];
+  FState.Font.Weight := 700;
+  FFolderText := TLabel.Create(Self);
+  FFolderText.Parent := Top;
+  FFolderText.SetBounds(12, 72, ClientWidth - 24, 20);
+  FFolderText.Anchors := [akLeft, akTop, akRight];
+  FFolderText.Font.Color := ColorText;
+
+  Bottom := TPanel.Create(Self);
+  Bottom.Parent := Self;
+  Bottom.Align := alBottom;
+  Bottom.Height := 30;
+  Bottom.ShowCaption := False;
+  Bottom.BorderWidth := 0;
+  L := TLabel.Create(Self);
+  L.Parent := Bottom;
+  L.SetBounds(12, 6, ClientWidth - 24, 20);
+  L.Anchors := [akLeft, akTop, akRight];
+  L.Font.Color := ColorText;
+  L.Caption := 'Свои ответы — маршруты: /api/hello — JSON, /api/echo — POST обратно. Остальное — файлы из www.';
+
+  FLog := TListBox.Create(Self);
+  FLog.Parent := Self;
+  FLog.Align := alClient;
+  FLog.Font.Name := 'Consolas';
+
+  EnsureWww;
+  FFolderText.Caption := 'Папка: ' + WwwFolder;
+  UpdateState;
+end;
+
+function TMainForm.WwwFolder: string;
+begin
+  Result := ExtractFilePath(ParamStr(0)) + 'www';
+end;
+
+{ Первый запуск: папка www с index.html. Уже есть — не трогаем (её можно править). }
+procedure TMainForm.EnsureWww;
+var
+  F: string;
+begin
+  F := IncludeTrailingPathDelimiter(WwwFolder) + 'index.html';
+  if TFile.Exists(F) then
+    Exit;
+  ForceDirectories(WwwFolder);
+  TFile.WriteAllText(F, IndexHtml);
+end;
+
+procedure TMainForm.AddLog(const AText: string);
+begin
+  FLog.Items.BeginUpdate;
+  try
+    while FLog.Items.Count >= MaxLog do
+      FLog.Items.Delete(0);
+    FLog.Items.Add(FormatDateTime('hh:nn:ss', Now) + '  ' + AText);
+  finally
+    FLog.Items.EndUpdate;
+  end;
+  FLog.ItemIndex := FLog.Items.Count - 1;
+end;
+
+procedure TMainForm.UpdateState;
+begin
+  FPort.Enabled := not FServer.Active;
+  FOpen.Enabled := FServer.Active;
+  if FServer.Active then
+  begin
+    FStartStop.Caption := '■ Остановить';
+    FState.Font.Color := ColorOk;
+    FState.Caption := Format('Работает: %s — запросов: %d', [FServer.Url, FServer.RequestCount]);
+  end
+  else
+  begin
+    FStartStop.Caption := '▶ Запустить';
+    FState.Font.Color := ColorText;
+    FState.Caption := 'Остановлен';
+  end;
+end;
+
+procedure TMainForm.StartStopClick(Sender: TObject);
+begin
+  if FServer.Active then
+  begin
+    FServer.Active := False;
+    AddLog('сервер остановлен');
+  end
+  else
+  begin
+    FServer.Port := StrToIntDef(FPort.Text, 8080);
+    FServer.Active := True;    // не вышло (порт занят) — причина придёт в ServerError
+    if FServer.Active then
+      AddLog('сервер запущен: ' + FServer.Url);
+  end;
+  UpdateState;
+end;
+
+procedure TMainForm.OpenClick(Sender: TObject);
+begin
+  if FServer.Active then
+    ShellExecute(Handle, 'open', PChar(FServer.Url), nil, nil, SW_SHOWNORMAL);
+end;
+
+procedure TMainForm.ClearClick(Sender: TObject);
+begin
+  FLog.Items.Clear;
+end;
+
+{ Свои адреса: каждый — метод, путь и что ответить. Вызываются в главном потоке (поток сервера ждёт ответа). }
+procedure TMainForm.AddRoutes;
+begin
+  FServer.Get('/api/hello', procedure(Req: TWebAsk; Res: TWebReply)
+    begin
+      Res.Json(['message', 'Привет от MiniWebServer!', 'time', FormatDateTime('yyyy-mm-dd hh:nn:ss', Now),
+        'requests', FServer.RequestCount]);
+      LogAsk(Req, 200, 'JSON');
+    end);
+  FServer.Post('/api/echo', procedure(Req: TWebAsk; Res: TWebReply)
+    begin
+      Res.Text(Req.Text);
+      LogAsk(Req, 200, Format('эхо, %d знаков', [Length(Req.Text)]));
+    end);
+  FServer.Get('/api/echo', procedure(Req: TWebAsk; Res: TWebReply)
+    begin
+      Res.Status := 405;
+      Res.Text('Пришлите сюда POST — тело вернётся обратно.');
+      LogAsk(Req, 405, 'нужен POST');
+    end);
+end;
+
+procedure TMainForm.LogAsk(Req: TWebAsk; Code: Integer; const What: string);
+var
+  Target: string;
+begin
+  Target := Req.Path;
+  if Req.QueryText <> '' then
+    Target := Target + '?' + Req.QueryText;
+  AddLog(Format('%-6s %-32s → %d  %s', [Req.Method, Target, Code, What]));
+  UpdateState;
+end;
+
+{ Не наш адрес: не отвечаем — сервер сам отдаст файл из www или 404; в журнал — что он найдёт. }
+procedure TMainForm.ServerServe(Sender: TObject; Req: TWebAsk; Res: TWebReply);
+var
+  F: string;
+begin
+  F := Req.Path;
+  if (F = '') or (F[Length(F)] = '/') then
+    F := F + 'index.html';
+  F := WwwFolder + StringReplace(F, '/', '\', [rfReplaceAll]);
+  if (Pos('..', Req.Path) = 0) and TFile.Exists(F) then
+    LogAsk(Req, 200, 'файл')
+  else
+    LogAsk(Req, 404, 'нет файла');
+end;
+
+procedure TMainForm.ServerError(Sender: TObject; const Message: string);
+begin
+  AddLog('ошибка: ' + Message);
+  FState.Font.Color := ColorBad;
+  FState.Caption := Message;
+end;
+
+{ ---- проверка без мыши ---- }
+
+type
+  TSelfTest = class
+  private
+    FForm: TMainForm;
+    FTimer: TTimer;
+    FHttp: THttpClient;
+    FStep, FBad, FStatus: Integer;
+    FText, FError, FRoot: string;
+    FWaiting: Boolean;
+    FDeadline: UInt64;
+    FLog: TStringList;
+    procedure Tick(Sender: TObject);
+    procedure Done(Sender: TObject; Status: Integer; const Text: string);
+    procedure Error(Sender: TObject; const Message: string);
+    procedure Ask(const AMethod, APath, ABody: string);
+    procedure Check(const AName: string; AOk: Boolean);
+    procedure Finish;
+  public
+    constructor Create(AForm: TMainForm);
+    destructor Destroy; override;
+  end;
+
+constructor TSelfTest.Create(AForm: TMainForm);
+begin
+  inherited Create;
+  FForm := AForm;
+  FLog := TStringList.Create;
+  FHttp := THttpClient.Create(nil);
+  FHttp.TimeoutMs := 10000;
+  FHttp.OnDone := Done;
+  FHttp.OnError := Error;
+  FDeadline := GetTickCount64 + 30000;
+  FTimer := TTimer.Create(nil);
+  FTimer.Interval := 50;
+  FTimer.OnTimer := Tick;
+end;
+
+destructor TSelfTest.Destroy;
+begin
+  FTimer.Free;
+  FHttp.Free;
+  FLog.Free;
+  inherited;
+end;
+
+procedure TSelfTest.Check(const AName: string; AOk: Boolean);
+begin
+  if AOk then
+    FLog.Add(AName + ': да')
+  else
+  begin
+    FLog.Add(AName + ': НЕТ');
+    Inc(FBad);
+  end;
+end;
+
+procedure TSelfTest.Done(Sender: TObject; Status: Integer; const Text: string);
+begin
+  FStatus := Status;
+  FText := Text;
+  FWaiting := False;
+end;
+
+procedure TSelfTest.Error(Sender: TObject; const Message: string);
+begin
+  FStatus := -1;
+  FError := Message;
+  FWaiting := False;
+end;
+
+procedure TSelfTest.Ask(const AMethod, APath, ABody: string);
+begin
+  FStatus := 0;
+  FText := '';
+  FError := '';
+  FHttp.Method := AMethod;
+  FHttp.URL := FRoot + APath;
+  FHttp.RequestText := ABody;
+  FHttp.ContentType := 'text/plain; charset=utf-8';
+  FWaiting := True;
+  FHttp.Execute;
+  Inc(FStep);
+end;
+
+procedure TSelfTest.Tick(Sender: TObject);
+var
+  F: TMainForm;
+  V: TJSONValue;
+begin
+  F := FForm;
+  if (FStep < 100) and (GetTickCount64 > FDeadline) then
+  begin
+    Check('уложились в 30 с (шаг ' + IntToStr(FStep) + ')', False);
+    FStep := 200;
+  end;
+  if FWaiting and (FStep < 100) then
+    Exit;
+  case FStep of
+    0:
+      begin
+        Check('www\index.html создан', TFile.Exists(F.WwwFolder + '\index.html'));
+        F.FPort.Text := '0';               // любой свободный порт — не мешать другим программам
+        F.StartStopClick(nil);
+        Check('сервер запущен', F.FServer.Active);
+        FRoot := F.FServer.Url;
+        FLog.Add('сервер: ' + FRoot);
+        Ask('GET', '', '');
+      end;
+    1:
+      begin
+        Check('GET / — index.html из www', (FStatus = 200) and (Pos('Привет от MiniWebServer', FText) > 0));
+        Ask('GET', 'api/hello', '');
+      end;
+    2:
+      begin
+        V := TJSONValue.ParseJSONValue(FText);
+        try
+          Check('GET /api/hello — JSON', (FStatus = 200) and (V <> nil) and
+            (V.GetValue<string>('message', '') = 'Привет от MiniWebServer!'));
+        finally
+          V.Free;
+        end;
+        Ask('POST', 'api/echo', 'Эхо: проверка 123');
+      end;
+    3:
+      begin
+        Check('POST /api/echo — тот же текст', (FStatus = 200) and (FText = 'Эхо: проверка 123'));
+        Ask('GET', 'api/echo', '');
+      end;
+    4:
+      begin
+        Check('GET /api/echo — 405', FStatus = 405);
+        Ask('GET', 'nofile.txt?x=1', '');
+      end;
+    5:
+      begin
+        Check('GET /nofile.txt — 404', FStatus = 404);
+        Check('запросов на сервере = 5', F.FServer.RequestCount = 5);
+        Check('журнал: 6 строк (запуск и 5 запросов)', F.FLog.Items.Count = 6);
+        F.StartStopClick(nil);
+        Check('сервер остановлен', not F.FServer.Active);
+        Ask('GET', '', '');
+      end;
+    6:
+      begin
+        Check('после остановки — ошибка соединения', (FStatus = -1) and (FError <> ''));
+        FLog.Add('ошибка: ' + FError);
+        { снова запустить — для снимка окна }
+        F.StartStopClick(nil);
+        FRoot := F.FServer.Url;
+        Ask('GET', 'api/hello?from=selftest', '');
+      end;
+    7:
+      begin
+        Check('после перезапуска — 200', FStatus = 200);
+        Finish;
+        FDeadline := GetTickCount64 + 2000;  // окно ещё постоит — успеть снять снимок
+        FStep := 100;
+      end;
+    100:
+      if GetTickCount64 > FDeadline then
+      begin
+        FTimer.Enabled := False;
+        F.Close;
+      end;
+    200:
+      begin
+        Finish;
+        FTimer.Enabled := False;
+        F.Close;
+      end;
+  end;
+end;
+
+procedure TSelfTest.Finish;
+var
+  I: Integer;
+begin
+  FLog.Add('плохо: ' + IntToStr(FBad));
+  for I := 0 to FLog.Count - 1 do
+    Writeln(FLog[I]);
+  FLog.SaveToFile(ChangeFileExt(ParamStr(0), '.selftest.txt'), TEncoding.UTF8);
+  ExitCode := Ord(FBad > 0);
+end;
+
+var
+  MainForm: TMainForm;
+  Test: TSelfTest;
+  I: Integer;
+begin
+  Application.Initialize;
+  Application.CreateForm(TMainForm, MainForm);
+  Test := nil;
+  for I := 1 to ParamCount do
+    if SameText(ParamStr(I), '--selftest') then
+    begin
+      AttachConsole(ATTACH_PARENT_PROCESS);
+      SetTextCodePage(Output, CP_UTF8);
+      Test := TSelfTest.Create(MainForm);
+    end;
+  Application.Run;
+  Test.Free;
+end.

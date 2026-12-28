@@ -1,0 +1,120 @@
+﻿program TasksBasic;
+{$APPTYPE CONSOLE}
+uses
+  Oc.Sys, Oc.Classes, Oc.Core, Oc.Collections, Oc.Tasks;
+
+procedure W(const Name, Value: string);
+begin
+  Writeln(Name, ': ', Value);
+end;
+
+var
+  Counter, Plain: Integer;
+  Lock: TCriticalSection;
+  Threads: array[0..7] of TThread;
+  I: Integer;
+  Q: ThreadedQueue<Integer>;
+  Producer: TThread;
+  Sum, Item: Integer;
+  Ev: TEvent;
+  Waiter: TThread;
+  Hits: List<Integer>;
+  TL: ThreadList<Integer>;
+begin
+  Counter := 0;
+  Plain := 0;
+  Lock := TCriticalSection.Create;
+  try
+    for I := 0 to High(Threads) do
+    begin
+      Threads[I] := TThread.CreateAnonymousThread(
+        procedure
+        var
+          J: Integer;
+        begin
+          for J := 1 to 100000 do
+          begin
+            TInterlocked.Increment(Counter);
+            Lock.Enter;
+            try
+              Inc(Plain);
+            finally
+              Lock.Leave;
+            end;
+          end;
+        end);
+      Threads[I].FreeOnTerminate := False;
+      Threads[I].Start;
+    end;
+    for I := 0 to High(Threads) do
+    begin
+      Threads[I].WaitFor;
+      Threads[I].Free;
+    end;
+  finally
+    Lock.Free;
+  end;
+  W('interlocked', Counter.ToString);
+  W('critical section', Plain.ToString);
+
+  Q := ThreadedQueue<Integer>.Create(16, 1000, 1000);
+  try
+    Producer := TThread.CreateAnonymousThread(
+      procedure
+      var
+        K: Integer;
+      begin
+        for K := 1 to 1000 do
+          Q.PushItem(K);
+        Q.PushItem(-1);
+      end);
+    Producer.FreeOnTerminate := False;
+    Producer.Start;
+    Sum := 0;
+    repeat
+      Item := Q.PopItem;
+      if Item > 0 then
+        Inc(Sum, Item);
+    until Item = -1;
+    Producer.WaitFor;
+    Producer.Free;
+  finally
+    Q.Free;
+  end;
+  W('threaded queue', Sum.ToString);
+
+  Ev := TEvent.Create(nil, True, False, '');
+  try
+    Waiter := TThread.CreateAnonymousThread(
+      procedure
+      begin
+        Sleep(50);
+        Ev.SetEvent;
+      end);
+    Waiter.FreeOnTerminate := False;
+    Waiter.Start;
+    W('event', BoolToStr(Ev.WaitFor(5000) = wrSignaled, True) + ' ' + BoolToStr(Ev.WaitFor(0) = wrSignaled, True));
+    Waiter.WaitFor;
+    Waiter.Free;
+  finally
+    Ev.Free;
+  end;
+
+  TL := ThreadList<Integer>.Create;
+  try
+    TL.Add(3);
+    TL.Add(1);
+    Hits := List<Integer>.Create;
+    try
+      Hits.AddRange(TL.LockList.ToArray);
+      TL.UnlockList;
+      Hits.Sort;
+      W('threadlist', Hits.Count.ToString + ' ' + Hits.First.ToString);
+    finally
+      Hits.Free;
+    end;
+  finally
+    TL.Free;
+  end;
+  W('main thread', BoolToStr(TThread.Current.ThreadID = MainThreadID, True));
+end.

@@ -1,0 +1,92 @@
+﻿{ Первая программа UEFI: её запускает прошивка компьютера, до Windows. Печатает приветствие и сведения о прошивке,
+  ждёт любую клавишу и возвращает управление прошивке.
+
+  Сборка — как обычно (F9 или «Собрать»): получится файл UefiHello.efi.
+  Запуск:
+  - в эмуляторе QEMU — студия запустит сама, если в настройках указана папка QEMU (Инструменты → Настройки… → Компиляция и запуск → «Папка QEMU (для UEFI)»);
+  - на настоящем компьютере — скопируйте файл на флешку FAT32 как \EFI\BOOT\BOOTX64.EFI, выключите Secure Boot
+    в настройках прошивки и загрузитесь с флешки.
+
+  Программа без модуля System (директива SYSTEM NONE): строки — PWideChar, функции прошивки — через таблицы модуля Uefi.
+  Текстовая консоль прошивки знает только латиницу; русский текст — рисованием (пример UefiGraphics). }
+program UefiHello;
+
+{$SYSTEM NONE}
+{$SUBSYSTEM EFI_APPLICATION}
+{$ENTRY EfiMain}
+
+uses
+  Uefi;
+
+var
+  Con: PEFI_SIMPLE_TEXT_OUTPUT_PROTOCOL;
+
+{ Строка в консоль прошивки. }
+procedure Print(Text: PWideChar);
+begin
+  Con^.OutputString(Con, Text);
+end;
+
+{ Число в консоль: цифры собираются с конца в небольшой буфер. }
+procedure PrintNumber(Value: UInt64);
+var
+  Buffer: array[0..23] of WideChar;
+  Pos: Integer;
+begin
+  Pos := High(Buffer);
+  Buffer[Pos] := #0;
+  repeat
+    Dec(Pos);
+    Buffer[Pos] := WideChar(Ord('0') + Value mod 10);
+    Value := Value div 10;
+  until Value = 0;
+  Print(@Buffer[Pos]);
+end;
+
+function EfiMain(ImageHandle: EFI_HANDLE; SystemTable: PEFI_SYSTEM_TABLE): EFI_STATUS;
+var
+  Key: EFI_INPUT_KEY;
+  Index: UINTN;
+  Columns, Rows: UINTN;
+  Minor: UInt32;
+begin
+  Con := SystemTable^.ConOut;
+  Con^.ClearScreen(Con);
+  Con^.SetAttribute(Con, EFI_TEXT_ATTR(EFI_YELLOW, EFI_BLUE));
+  Print('  Hello, UEFI! This program is written in ObjectCraft  '#13#10);
+  Con^.SetAttribute(Con, EFI_TEXT_ATTR(EFI_LIGHTGRAY, EFI_BLACK));
+  Print(#13#10'Firmware: ');
+  Print(SystemTable^.FirmwareVendor);
+  Print(', revision ');
+  PrintNumber(SystemTable^.FirmwareRevision);
+  { Версия UEFI: старшие 16 бит — первое число, младшие — второе, умноженное на 10, плюс третье
+    (2.10 — 100, 2.7 — 70, 2.3.1 — 31). }
+  Print(#13#10'UEFI ');
+  PrintNumber(SystemTable^.Hdr.Revision shr 16);
+  Print('.');
+  Minor := SystemTable^.Hdr.Revision and $FFFF;
+  PrintNumber(Minor div 10);
+  if Minor mod 10 <> 0 then
+  begin
+    Print('.');
+    PrintNumber(Minor mod 10);
+  end;
+  if Con^.QueryMode(Con, Con^.Mode^.Mode, Columns, Rows) = EFI_SUCCESS then
+  begin
+    Print(#13#10'Text mode: ');
+    PrintNumber(Columns);
+    Print(' x ');
+    PrintNumber(Rows);
+  end;
+  Print(#13#10#13#10'Press any key...'#13#10);
+  { Ожидание клавиши: событие WaitForKey, затем чтение нажатой. Клавиши ещё нет (EFI_NOT_READY) — ждём снова;
+    ожидание не удалось — не ждём вечно. }
+  repeat
+    if EFI_ERROR(SystemTable^.BootServices^.WaitForEvent(1, @SystemTable^.ConIn^.WaitForKey, Index)) then
+      Break;
+  until not EFI_ERROR(SystemTable^.ConIn^.ReadKeyStroke(SystemTable^.ConIn, Key));
+  Result := EFI_SUCCESS;
+end;
+
+begin
+end.

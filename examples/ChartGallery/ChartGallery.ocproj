@@ -1,0 +1,12 @@
+project ChartGallery   // формат 1
+  main = "ChartGallery.oc"
+  platform = Win64
+  system = own
+  output = "bin\$(Config)"
+  unitext = .oc
+  active = Debug
+  config Debug
+    mode = debug
+    defines = "DEBUG"
+  config Release
+    mode = release

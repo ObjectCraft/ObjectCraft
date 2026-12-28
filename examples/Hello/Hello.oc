@@ -1,0 +1,24 @@
+﻿program Hello;
+
+{$APPTYPE CONSOLE}
+
+{ Первая программа: приветствие и таблица квадратов. F9 — собрать и запустить. }
+
+uses
+  Winapi.Windows, Oc.Sys;
+
+var
+  I: Integer;
+
+begin
+  SetConsoleOutputCP(CP_UTF8);
+  SetTextCodePage(Output, CP_UTF8);
+  Writeln('Привет! Это ObjectCraft.');
+  Writeln;
+  Writeln('Квадраты чисел от 1 до 10:');
+  for I := 1 to 10 do
+    Writeln(I:3, ' × ', I:2, ' = ', I * I:3);
+  Writeln;
+  Writeln('Нажмите Enter, чтобы закрыть окно.');
+  Readln;
+end.

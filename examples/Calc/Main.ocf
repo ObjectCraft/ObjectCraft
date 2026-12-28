@@ -1,0 +1,58 @@
+form Form1: TForm1   // формат 1
+  Width = 360
+  Height = 260
+  Caption = "Калькулятор"
+  TLabel Title
+    Left = 20
+    Top = 16
+    Caption = "Введите два числа и выберите действие"
+  TEdit A
+    Left = 20
+    Top = 48
+    Width = 145
+    Height = 30
+    TextHint = "Первое число"
+    TabOrder = 0
+  TEdit B
+    Left = 175
+    Top = 48
+    Width = 145
+    Height = 30
+    TextHint = "Второе число"
+    TabOrder = 1
+  TButton Plus
+    Left = 20
+    Top = 100
+    Width = 70
+    Height = 36
+    Caption = "+"
+    TabOrder = 2
+    OnClick = PlusClick
+  TButton Minus
+    Left = 98
+    Top = 100
+    Width = 70
+    Height = 36
+    Caption = "−"
+    TabOrder = 3
+    OnClick = MinusClick
+  TButton Times
+    Left = 176
+    Top = 100
+    Width = 70
+    Height = 36
+    Caption = "×"
+    TabOrder = 4
+    OnClick = TimesClick
+  TButton Divide
+    Left = 254
+    Top = 100
+    Width = 70
+    Height = 36
+    Caption = "÷"
+    TabOrder = 5
+    OnClick = DivideClick
+  TLabel Answer
+    Left = 20
+    Top = 156
+    Caption = "Ответ появится здесь"

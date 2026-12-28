@@ -1,0 +1,41 @@
+﻿unit Main;
+
+{ Приветствие: имя из поля, флажок «Громко» — заглавными буквами. }
+
+interface
+
+uses
+  Oc.Sys, Oc.Classes, Oc.Controls, Oc.Forms, Oc.FormFile, Oc.StdCtrls;
+
+type
+  TForm1 = class(TForm)
+  published
+    Title: TLabel;
+    NameEdit: TEdit;
+    Loud: TCheckBox;
+    Hello: TButton;
+    Answer: TLabel;
+    procedure HelloClick(Sender: TObject);
+  end;
+
+var
+  Form1: TForm1;
+
+implementation
+
+{$R *.ocf}
+
+procedure TForm1.HelloClick(Sender: TObject);
+var
+  S: string;
+begin
+  S := Trim(NameEdit.Text);
+  if S = '' then
+    S := 'незнакомец';
+  S := 'Привет, ' + S + '!';
+  if Loud.Checked then
+    S := AnsiUpperCase(S);
+  Answer.Caption := S;
+end;
+
+end.

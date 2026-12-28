@@ -1,3 +1,9 @@
 # В архивы «Source code» попадает только пояснение, где скачать студию
 * export-ignore
 ЭТО-НЕ-СТУДИЯ.txt -export-ignore -text
+
+# Программы ObjectCraft (.oc) — Паскаль; примеры хранятся байт в байт, как в комплекте
+*.oc linguist-language=Pascal -text
+*.ocf -text
+*.ocproj -text
+*.res binary

@@ -1,0 +1,35 @@
+form Form1: TForm1   // формат 1
+  Width = 360
+  Height = 250
+  Caption = "Приветствие"
+  TLabel Title
+    Left = 20
+    Top = 16
+    Caption = "Как вас зовут?"
+  TEdit NameEdit
+    Left = 20
+    Top = 44
+    Width = 300
+    Height = 30
+    TextHint = "Имя"
+    TabOrder = 0
+  TCheckBox Loud
+    Left = 20
+    Top = 86
+    Width = 200
+    Height = 24
+    Caption = "Громко"
+    TabOrder = 1
+  TButton Hello
+    Left = 20
+    Top = 120
+    Width = 160
+    Height = 36
+    Caption = "Поздороваться"
+    Default = true
+    TabOrder = 2
+    OnClick = HelloClick
+  TLabel Answer
+    Left = 20
+    Top = 172
+    Caption = ""

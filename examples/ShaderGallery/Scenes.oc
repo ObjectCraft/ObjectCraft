@@ -1,0 +1,271 @@
+﻿unit Scenes;
+
+{ Картинки галереи: имя, пояснение и код. Готовые (Звёзды, Частицы, Волны, Туман, Голограмма) встроены в библиотеку —
+  у них кода здесь нет, их выбирают свойством Scene. Остальные — свой код на HLSL: функция float4 Scene(Input i),
+  которая для каждой точки возвращает цвет и прозрачность (0..1).
+
+  Что есть в Input: uv (0..1 по ширине и высоте, y — вниз), pos (точка от левого верхнего угла), size (размер),
+  mouse (где мышь), inside (1 — мышь над картинкой), time (секунды), tint и tint2 (цвета Tint, Tint2).
+  Помощники: hash(p) — случайное 0..1, noise(p) — плавный шум, fbm(p) — клубы из нескольких слоёв шума. }
+
+interface
+
+type
+  TScene = record
+    Name: string;
+    Hint: string;
+    { готовая картинка библиотеки (свойство Scene); пусто — свой код Code }
+    Builtin: string;
+    Code: string;
+  end;
+
+{ Все картинки галереи по порядку. }
+function SceneList: TArray<TScene>;
+
+implementation
+
+{ Строки кода — одним текстом с переводами строк. }
+function Join(const Lines: array of string): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to High(Lines) do
+  begin
+    if I > 0 then
+      Result := Result + #13#10;
+    Result := Result + Lines[I];
+  end;
+end;
+
+function Ready(const AName, AHint, ABuiltin: string): TScene;
+begin
+  Result.Name := AName;
+  Result.Hint := AHint;
+  Result.Builtin := ABuiltin;
+  Result.Code := '';
+end;
+
+function Own(const AName, AHint, ACode: string): TScene;
+begin
+  Result.Name := AName;
+  Result.Hint := AHint;
+  Result.Builtin := '';
+  Result.Code := ACode;
+end;
+
+function SceneList: TArray<TScene>;
+begin
+  Result := [
+    Own('Плазма', 'Сумма синусов даёт переливы; цвет — косинусная палитра.', Join([
+      'float4 Scene(Input i) {',
+      '  float2 p = i.pos / 60;',
+      '  float t = i.time;',
+      '  // четыре волны в разные стороны',
+      '  float v = sin(p.x + t) + sin(p.y * 1.3 - t * .8)',
+      '          + sin((p.x + p.y) * .7 + t * .6)',
+      '          + sin(length(p - i.size / 120) * 1.5 - t);',
+      '  // палитра: три косинуса со сдвигом дают радугу',
+      '  float3 c = .5 + .5 * cos(3.1416 * v * .5 + float3(0, 2.1, 4.2));',
+      '  return float4(c, 1);',
+      '}'])),
+
+    Own('Огонь', 'Клубы шума текут вверх; мышь — ветер.', Join([
+      'float4 Scene(Input i) {',
+      '  float2 uv = i.uv;',
+      '  float y = 1 - uv.y;                    // 0 — низ',
+      '  // ветер от мыши: пламя клонится в её сторону',
+      '  uv.x -= (i.mouse.x / i.size.x - .5) * y * .5 * i.inside;',
+      '  float n = fbm(float2(uv.x * 5, y * 3 - i.time * 2.2));',
+      '  float f = saturate(1 - y * 1.3 + (n - .5) * 1.3);',
+      '  f *= smoothstep(0, .3, .5 - abs(uv.x - .5) * (.7 + y));',
+      '  f = pow(f, 1.4);',
+      '  float3 c = float3(f * 1.6, f * f * 1.1, f * f * f * f * .7);',
+      '  return float4(c, saturate(f * 1.6));',
+      '}'])),
+
+    Own('Северное сияние', 'Три светящиеся ленты над звёздным небом.', Join([
+      'float4 Scene(Input i) {',
+      '  float2 uv = i.uv;',
+      '  float t = i.time;',
+      '  float3 col = lerp(float3(0, .01, .05), float3(.02, .06, .12), uv.y);',
+      '  // звёзды мерцают',
+      '  float2 cell = floor(i.pos / 2);',
+      '  col += step(.997, hash(cell)) * (.5 + .5 * sin(t * 3 + hash(cell + 1) * 50)) * (1 - uv.y);',
+      '  [unroll] for (int j = 0; j < 3; j++) {',
+      '    float fj = j;',
+      '    float h = .25 + fj * .09 + .08 * sin(uv.x * 3 + t * .3 + fj * 1.7)',
+      '            + .06 * fbm(float2(uv.x * 4 + t * .1, fj));',
+      '    float d = uv.y - h;',
+      '    float band = exp(-d * d * 300) * (.4 + .9 * fbm(float2(uv.x * 12 - t * .6, fj * 3)));',
+      '    col += lerp(float3(.1, 1, .6), float3(.6, .3, 1), fj / 2) * band * .8;',
+      '  }',
+      '  return float4(col, 1);',
+      '}'])),
+
+    Own('Туннель', 'Полёт по трубе: угол и расстояние вместо x и y. Мышь — поворот.', Join([
+      'float4 Scene(Input i) {',
+      '  float2 p = (i.pos - i.size * .5) / i.size.y;',
+      '  p -= (i.mouse - i.size * .5) / i.size.y * .4 * i.inside;',
+      '  float r = length(p) + .001;',
+      '  float a = atan2(p.y, p.x);',
+      '  // стенки трубы: по кругу — угол, вглубь — 1 / r, время двигает вперёд',
+      '  float2 w = float2(a / 3.1416, .3 / r + i.time * .6);',
+      '  float ch = abs(step(.5, frac(w.x * 4)) - step(.5, frac(w.y * 2)));',
+      '  float3 c = .5 + .5 * cos(6.2832 * (w.y * .3 + float3(0, .33, .67)));',
+      '  c *= (.55 + .45 * ch) * saturate(r * 1.6);',
+      '  return float4(c, 1);',
+      '}'])),
+
+    Own('Фрактал Жюлиа', 'Точка за точкой: z = z² + c. Ведите мышью — фрактал меняется.', Join([
+      'float4 Scene(Input i) {',
+      '  float2 z = (i.pos - i.size * .5) / i.size.y * 2.6;',
+      '  // c — от мыши, а без неё медленно гуляет сам',
+      '  float2 c = i.inside > 0 ? (i.mouse - i.size * .5) / i.size.y * 2',
+      '                          : float2(-.8 + .15 * cos(i.time * .4), .156 + .1 * sin(i.time * .3));',
+      '  float n = 0;',
+      '  [loop] for (int j = 0; j < 96; j++) {',
+      '    z = float2(z.x * z.x - z.y * z.y, 2 * z.x * z.y) + c;',
+      '    if (dot(z, z) > 16) break;',
+      '    n++;',
+      '  }',
+      '  if (n >= 96) return float4(0, 0, 0, 1);',
+      '  n = n - log2(log2(dot(z, z))) + 4;   // плавные полосы',
+      '  float3 col = .5 + .5 * cos(3 + n * .15 + float3(0, .6, 1));',
+      '  return float4(col, 1);',
+      '}'])),
+
+    Own('Капли', 'Пять капель сливаются, как ртуть; шестая — под мышью.', Join([
+      'float4 Scene(Input i) {',
+      '  float t = i.time;',
+      '  float r = i.size.y * .13;',
+      '  float v = 0;',
+      '  [unroll] for (int j = 0; j < 5; j++) {',
+      '    float fj = j;',
+      '    float2 c = i.size * (.5 + .36 * float2(sin(t * (.5 + fj * .13) + fj * 2), cos(t * (.4 + fj * .17) + fj)));',
+      '    v += r * r / (dot(i.pos - c, i.pos - c) + 1);',
+      '  }',
+      '  v += i.inside * r * r * 1.5 / (dot(i.pos - i.mouse, i.pos - i.mouse) + 1);',
+      '  float m = smoothstep(.95, 1.05, v);    // поверхность — где сумма = 1',
+      '  float3 inner = lerp(float3(1, .3, .5), float3(1, .85, .35), saturate(v - 1));',
+      '  float3 col = lerp(float3(.05, .03, .12) + float3(.5, .2, .8) * saturate(v) * .3, inner, m);',
+      '  return float4(col, 1);',
+      '}'])),
+
+    Own('Цифровой дождь', 'Столбцы знаков бегут вниз с разной скоростью.', Join([
+      'float4 Scene(Input i) {',
+      '  float2 cell = float2(11, 15);',
+      '  float2 g = floor(i.pos / cell);',
+      '  float2 f = frac(i.pos / cell);',
+      '  float sp = 5 + hash(float2(g.x, 3)) * 9;            // скорость столбца',
+      '  float y = i.time * sp + hash(float2(g.x, 7)) * 99 - g.y;',
+      '  float tail = frac(y / 28);                          // 0 — голова струи',
+      '  // знак — случайные «пиксели» 3 x 4, меняется со временем',
+      '  float sym = floor(i.time * 6 + hash(g) * 20);',
+      '  float gl = step(.45, hash(floor(f * float2(3, 4)) + g * 7 + sym));',
+      '  gl *= step(.12, f.x) * step(f.x, .88) * step(.08, f.y) * step(f.y, .92);',
+      '  float3 col = float3(.1, 1, .35) * gl * exp(-tail * 5);',
+      '  col += float3(.8, 1, .85) * gl * step(tail, 1.0 / 28);',
+      '  return float4(col, 1);',
+      '}'])),
+
+    Own('Ячейки', 'Узор Вороного: каждая точка красится по ближайшему «зерну». Зёрна плавают.', Join([
+      'float4 Scene(Input i) {',
+      '  float2 p = i.pos / 70;',
+      '  float2 ip = floor(p), fp = frac(p);',
+      '  float d1 = 9, d2 = 9;',
+      '  float2 best = 0;',
+      '  [unroll] for (int y = -1; y <= 1; y++)',
+      '  [unroll] for (int x = -1; x <= 1; x++) {',
+      '    float2 o = float2(x, y);',
+      '    float2 id = ip + o;',
+      '    float2 r = o + .5 + .4 * sin(i.time * .8 + 6.2832 * float2(hash(id), hash(id + 5.3))) - fp;',
+      '    float d = dot(r, r);',
+      '    if (d < d1) { d2 = d1; d1 = d; best = id; }',
+      '    else if (d < d2) d2 = d;',
+      '  }',
+      '  float edge = sqrt(d2) - sqrt(d1);',
+      '  float3 col = .55 + .45 * cos(6.2832 * (hash(best) + float3(0, .33, .67)));',
+      '  col *= smoothstep(0, .06, edge) * (.75 + .25 * (1 - sqrt(d1)));',
+      '  col += i.inside * .35 * exp(-length(i.pos - i.mouse) / 70);',
+      '  return float4(col, 1);',
+      '}'])),
+
+    Own('Калейдоскоп', 'Шум, сложенный восемь раз как зеркала.', Join([
+      'float4 Scene(Input i) {',
+      '  float2 p = (i.pos - i.size * .5) / i.size.y;',
+      '  float t = i.time;',
+      '  float r = length(p);',
+      '  float seg = 6.2832 / 8;',
+      '  float a = atan2(p.y, p.x) + t * .1;',
+      '  a = abs(fmod(a + 100 * seg, seg) - seg * .5);   // отражение в секторе',
+      '  p = float2(cos(a), sin(a)) * r * 3 + float2(t * .2, t * .13);',
+      '  float n = fbm(p + fbm(p * 1.5 - t * .1));',
+      '  float3 col = .5 + .5 * cos(6.2832 * (n * 1.5 + t * .05 + float3(0, .33, .67)));',
+      '  col *= 1.25 - r * .6;',
+      '  return float4(col, 1);',
+      '}'])),
+
+    Own('Закат над морем', 'Небо, солнце и дорожка бликов на воде.', Join([
+      'float4 Scene(Input i) {',
+      '  float2 uv = i.uv;',
+      '  float t = i.time;',
+      '  float hz = .55;                               // горизонт',
+      '  float3 col;',
+      '  if (uv.y < hz) {',
+      '    col = lerp(float3(1, .55, .25), float3(.2, .1, .35), saturate((hz - uv.y) / hz * 1.2));',
+      '    float d = length((uv - float2(.5, hz - .12)) * float2(i.size.x / i.size.y, 1));',
+      '    col += float3(1, .8, .45) * smoothstep(.1, .09, d) + float3(1, .5, .2) * exp(-d * 8) * .5;',
+      '  } else {',
+      '    float y = uv.y - hz;',
+      '    col = lerp(float3(.25, .15, .3), float3(.04, .04, .12), saturate(y * 2.5));',
+      '    float w = .5 + .5 * sin(uv.y * 300 / (1 + y * 6) + t * 3 + sin(uv.x * 30 + t) * 2);',
+      '    float path = exp(-abs(uv.x - .5) * 12 / (y * 3 + .1));',
+      '    col += float3(1, .6, .3) * path * w * .7 * (1 - y * 1.5);',
+      '  }',
+      '  return float4(col, 1);',
+      '}'])),
+
+    Own('Галактика', 'Спиральные рукава закручиваются по логарифмической спирали.', Join([
+      'float4 Scene(Input i) {',
+      '  float2 p = (i.pos - i.size * .5) / i.size.y;',
+      '  float r = length(p);',
+      '  float a = atan2(p.y, p.x);',
+      '  float s = .5 + .5 * sin(2 * a + 6 * log(r + .01) - i.time * .4);',
+      '  float dens = pow(s, 3) * exp(-r * 3.5) * 2.5 + exp(-r * r * 60) * 1.5;',
+      '  dens *= .6 + .8 * fbm(p * 8 + i.time * .02);',
+      '  float3 col = lerp(float3(.3, .4, 1), float3(1, .85, .6), saturate(exp(-r * 5) * 1.5)) * dens;',
+      '  col += step(.996, hash(floor(i.pos))) * .8;',
+      '  return float4(col, 1);',
+      '}'])),
+
+    Own('Рябь', 'Круги на воде от мыши; дно дрожит от преломления.', Join([
+      'float4 Scene(Input i) {',
+      '  float t = i.time;',
+      '  float2 c = i.inside > 0 ? i.mouse : i.size * float2(.5 + .3 * sin(t * .7), .5 + .3 * cos(t * .5));',
+      '  float d = length(i.pos - c);',
+      '  float e = exp(-d * .012);',
+      '  float h = sin(d * .12 - t * 5) * e;',
+      '  // наклон воды: производная волны по расстоянию — в сторону от центра круга',
+      '  float2 g = (.12 * cos(d * .12 - t * 5) - .012 * sin(d * .12 - t * 5)) * e * (i.pos - c) / (d + 1);',
+      '  float2 c2 = i.size * float2(.25, .7);',
+      '  float d2 = length(i.pos - c2);',
+      '  float e2 = exp(-d2 * .015);',
+      '  h += .6 * sin(d2 * .12 - t * 4) * e2;',
+      '  g += .6 * (.12 * cos(d2 * .12 - t * 4) - .015 * sin(d2 * .12 - t * 4)) * e2 * (i.pos - c2) / (d2 + 1);',
+      '  float2 q = i.pos / 40 + g * 12;               // дно видно со сдвигом',
+      '  float tile = smoothstep(-.15, .15, sin(q.x * 3.1416) * sin(q.y * 3.1416));',
+      '  float3 col = lerp(float3(.05, .35, .5), float3(.1, .55, .65), tile);',
+      '  col += h * .1 + saturate(dot(g, float2(-.7, -.7)) * 6) * .5;   // блики',
+      '  return float4(col, 1);',
+      '}'])),
+
+    Ready('Звёзды', 'Готовая картинка библиотеки: три слоя звёзд плывут, мышь сдвигает слои.', 'Звёзды'),
+    Ready('Частицы', 'Готовая картинка: светлые точки всплывают, у мыши — мягкий свет.', 'Частицы'),
+    Ready('Волны', 'Готовая картинка: четыре волны, мышь пускает рябь.', 'Волны'),
+    Ready('Туман', 'Готовая картинка: клубы тумана, у мыши туман редеет.', 'Туман'),
+    Ready('Голограмма', 'Готовая картинка: радужный отлив за мышью, строки развёртки.', 'Голограмма')
+  ];
+end;
+
+end.
